@@ -1,6 +1,7 @@
 # Apple-I-SP-simulator
 (Yet another) Apple I simulator all in a single web page, with 6502 running in javascript, designed with the original board layout and above a simulated monochrome monitor CRT.
 Every single chip on the board has an explanatory text.
+Several code examples are provided along with instructions and detail; a tiny BASIC intepreter is available as well as some short programs.
 
 <img src="https://github.com/spaganini/Apple-I-SP-simulator/blob/18cb03c697e2c3715888ca45292b41d0109475c3/Apple%20I%20simulator%20SP%20v.%200.1.png" />
 
