@@ -1,0 +1,1616 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>(Yet another browser-based) Apple I emulator v. 0.1</title>
+<meta name="description" content="Emulator of the 1976 Apple-1 (Apple I) 6502 single board computer with a monochrome CRT terminal, a drawing of the original board, a Woz-style monitor, an on-screen keyboard and example programs with listings.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;700&display=swap">
+<style>
+/* layout: CRT above board and keyboard on the left, examples column on the right; stacked below 1000px */
+:root{
+  --bg:#e9ebe6; --panel:#fbfcf9; --fg:#18211c; --muted:#566159; --line:#c9cfc6; --accent:#1d6b45; --accent-fg:#ffffff;
+  --sans:'IBM Plex Sans',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace; --cond:'IBM Plex Sans Condensed','Arial Narrow',sans-serif;
+  --pcb:#1c5a39; --pcb-dark:#154a2e; --silk:#e7eee2; --gold:#d6ad45; --ic:#17181a; --ic-text:#c9ccc8; --tin:#b9bfbc; --hot:#ffd45c;
+}
+@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){ --bg:#101512; --panel:#18201b; --fg:#e4ebe5; --muted:#99a89e; --line:#2c3830; --accent:#6fd39c; --accent-fg:#0c1a12; color-scheme:dark } }
+:root[data-theme="dark"]{ --bg:#101512; --panel:#18201b; --fg:#e4ebe5; --muted:#99a89e; --line:#2c3830; --accent:#6fd39c; --accent-fg:#0c1a12; color-scheme:dark }
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans);padding-block:14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.app{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,430px);gap:18px;max-width:1500px;margin:0 auto;align-items:start}
+@media (max-width:1000px){ .app{grid-template-columns:minmax(0,1fr)} }
+main,aside{min-width:0}
+main{display:flex;flex-direction:column;gap:12px}
+h1{font:700 22px/1.2 var(--cond);margin:0;letter-spacing:.02em}
+h1 span{display:block;font:400 13px var(--sans);color:var(--muted);margin-top:4px;letter-spacing:0}
+.monitor{width:100%;max-width:700px;margin:0 auto;background:linear-gradient(#55534c,#33322e);border-radius:18px;padding:18px 18px 10px;box-shadow:0 8px 20px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18)}
+.tube{position:relative;background:#050705;border-radius:26px/32px;padding:3.5% 4%;box-shadow:inset 0 0 0 5px #17170f,inset 0 0 40px 10px #000;overflow:hidden}
+#crt{display:block;width:100%;aspect-ratio:4/3;max-width:100%}
+.tube::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px),radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(0,0,0,.6) 100%),linear-gradient(160deg,rgba(255,255,255,.07),transparent 35%)}
+.knobs{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;padding-top:9px;color:#ddd9cc;font:500 12px var(--cond);letter-spacing:.08em}
+.knobs button{font:700 11px var(--cond);letter-spacing:.08em;background:#222;color:#ddd9cc;border:1px solid #6b685f;border-radius:4px;padding:4px 9px;cursor:pointer}
+.knobs button[aria-pressed="true"]{background:#ddd9cc;color:#222}
+.stage{position:relative;overflow-x:auto;overflow-y:hidden;width:100%}
+#board{position:absolute;left:0;top:0;width:1000px;height:700px;transform-origin:0 0;border-radius:6px;user-select:none;-webkit-user-select:none;color:var(--silk);
+  background:radial-gradient(circle,var(--pcb-dark) 1.4px,transparent 1.9px) 0 0/12px 12px,repeating-linear-gradient(0deg,transparent 0 34px,rgba(255,255,255,.04) 34px 37px),var(--pcb)}
+#board>*{position:absolute}
+.silk{font:500 11px/1 var(--cond);letter-spacing:.06em;white-space:nowrap}
+.title{font:700 22px/1 var(--cond);letter-spacing:.09em;white-space:nowrap}
+.chip,.socket{display:flex;align-items:center;justify-content:center;font:500 12px/1.1 var(--cond);letter-spacing:.06em;text-align:center;border:0;padding:0;cursor:help}
+.chip{background:var(--ic);color:var(--ic-text);border-radius:3px;box-shadow:0 3px 5px rgba(0,0,0,.45)}
+.chip.big{font-size:15px}
+.chip.white{background:#d8d4c6;color:#26251f}
+.socket{background:#0e3a24;color:#9fb8a8;border:3px solid #2c2e30;border-radius:3px}
+.chip small{display:block;font-size:10px;opacity:.65}
+.v span{writing-mode:vertical-rl;transform:rotate(180deg)}
+.chip.h::before,.chip.h::after{content:"";position:absolute;left:5px;right:5px;height:5px;background:repeating-linear-gradient(90deg,var(--tin) 0 3px,transparent 3px 6px)}
+.chip.h::before{bottom:100%}.chip.h::after{top:100%}
+.chip.v::before,.chip.v::after{content:"";position:absolute;top:5px;bottom:5px;width:4px;background:repeating-linear-gradient(180deg,var(--tin) 0 3px,transparent 3px 8px)}
+.chip.v::before{right:100%}.chip.v::after{left:100%}
+.chip.active,.socket.active{box-shadow:0 0 0 2px var(--hot),0 0 14px 3px rgba(255,212,92,.55)}
+.chip:focus-visible,.socket:focus-visible,.key:focus-visible,.btn:focus-visible,select:focus-visible,summary:focus-visible,.knobs button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.cap{border-radius:8px;background:linear-gradient(90deg,#16335f,#3f6db5 40%,#16335f);box-shadow:0 5px 9px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font:500 11px var(--cond);color:#e4ecf8}
+.disc{border-radius:50%;background:#c2772b;box-shadow:0 1px 3px rgba(0,0,0,.5)}
+.sink{background:repeating-linear-gradient(90deg,#1a1b1d 0 5px,#4a4d50 5px 9px);border-radius:3px;box-shadow:0 5px 9px rgba(0,0,0,.5)}
+.fingers{background:repeating-linear-gradient(180deg,transparent 0 2px,var(--gold) 2px 8px,transparent 8px 10px)}
+.proto{background:radial-gradient(circle,var(--gold) 1.6px,#0e3a24 2.6px,transparent 3px) 0 0/10px 10px}
+.header{background:#111;border-radius:2px;box-shadow:0 2px 4px rgba(0,0,0,.5)}
+.header::after{content:"";position:absolute;inset:4px;background:radial-gradient(circle,var(--gold) 2px,transparent 2.5px) 0 0/8px 10px}
+.hole{border-radius:50%;background:var(--bg);box-shadow:0 0 0 3px var(--tin)}
+#chipinfo{min-height:3em;font-size:13px;color:var(--muted)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+#status{flex:1 1 260px;min-width:0;font-weight:600}
+#regs{font:12px var(--mono);white-space:pre-wrap;font-variant-numeric:tabular-nums}
+.btn{font:600 13px var(--sans);padding:7px 13px;border-radius:5px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.kbd{background:#2b2a27;border-radius:10px;padding:9px;display:flex;flex-direction:column;gap:5px;max-width:700px;width:100%;margin:0 auto;touch-action:manipulation}
+.krow{display:flex;gap:4px;justify-content:center}
+.key{flex:1 1 0;min-width:0;max-width:48px;height:38px;border:0;border-radius:4px;background:#ece8da;color:#1b1a16;font:700 14px var(--cond);cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.55);padding:0;line-height:1}
+.key:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.55)}
+.key.w2{flex-grow:1.8;max-width:90px;font-size:12px}
+.key.space{flex-grow:6;max-width:260px}
+.key.red{background:#b3302a;color:#fff}
+.key.on{background:#e0b23c}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px}
+@media (min-width:1001px){ aside{position:sticky;top:calc(env(safe-area-inset-top,0px) + 8px);max-height:calc(100vh - 30px);overflow:auto} }
+aside h2{font:700 17px var(--cond);margin:0}
+aside p{margin:0}
+label{font-weight:600}
+select{width:100%;font:14px var(--sans);padding:8px;border-radius:5px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:5px}
+kbd{font:600 11px var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:0 5px;background:var(--bg);white-space:nowrap}
+.code{overflow:auto;border:1px solid var(--line);border-radius:5px;background:var(--bg);max-height:380px;flex:none}
+table{border-collapse:collapse;font:12px/1.55 var(--mono);white-space:pre}
+td{padding:0 5px}
+td.c0{color:var(--muted);padding-left:9px}td.c1{color:var(--muted)}td.c2,td.c3{font-weight:600}td.c4{color:var(--muted);padding-right:12px}
+summary{cursor:pointer;font-weight:600}
+details p,details ul{margin:8px 0 0}
+details ul{padding-left:18px}
+.note{font-size:12px;color:var(--muted)}
+footer{max-width:1500px;margin:22px auto 4px;padding-top:14px;border-top:1px solid var(--line);text-align:center;font-size:12px;line-height:1.7;color:var(--muted)}
+footer p{margin:0}
+footer .headline{font-size:13px;font-weight:700;color:var(--fg)}
+footer .legal{margin-top:6px;font-size:11px}
+</style>
+
+<div class="app">
+  <main>
+    <h1>(Yet another browser-based) Apple I emulator v. 0.1<span>6502 single board computer, 1976. An unofficial emulator.</span></h1>
+    <div class="monitor">
+      <div class="tube"><canvas id="crt" width="1120" height="840" tabindex="0" role="img" aria-label="Monitor screen"></canvas></div>
+      <div class="knobs">
+        <span>VIDEO MONITOR · 40 × 24</span>
+        <span id="phosphors">PHOSPHOR <button type="button" data-p="green" aria-pressed="true">GREEN</button> <button type="button" data-p="amber" aria-pressed="false">AMBER</button> <button type="button" data-p="white" aria-pressed="false">WHITE</button></span>
+        <button type="button" id="fast" aria-pressed="false">FAST DISPLAY</button>
+      </div>
+    </div>
+    <div class="stage" id="stage"><div id="board"></div></div>
+    <div id="chipinfo" aria-live="polite">Select a chip on the board to see what it does. Chips glow when the program uses them.</div>
+    <div class="bar"><div id="status" aria-live="polite"></div>
+      <button type="button" class="btn" id="pause">Pause</button>
+      <button type="button" class="btn" id="step">Step</button></div>
+    <div class="bar"><div id="regs"></div></div>
+    <div class="kbd" id="keyboard" aria-label="ASCII keyboard"></div>
+    <p class="note">Your own keyboard works too: Enter = RETURN, Backspace = rub out (shows as _), Esc cancels the line. You can paste monitor commands or hex dumps straight onto the page.</p>
+  </main>
+  <aside>
+    <h2>Example programs</h2>
+    <div><label for="example">Choose an example</label><select id="example"></select></div>
+    <p id="about"></p>
+    <div class="bar"><button type="button" class="btn primary" id="run">Load and run</button><button type="button" class="btn" id="type">Type it in</button></div>
+    <h2>Instructions</h2>
+    <ol id="steps"></ol>
+    <h2 id="listhead">Listing</h2>
+    <div class="code" id="codebox" tabindex="0"><table><tbody id="listing"></tbody></table></div>
+    <details>
+      <summary>Monitor commands</summary>
+      <p>The prompt is <kbd>\</kbd>. Type a line, then press <kbd>RETURN</kbd>.</p>
+      <ul>
+        <li><kbd>300</kbd> shows one byte.</li>
+        <li><kbd>300.31F</kbd> shows a block.</li>
+        <li><kbd>300: A9 C1 20 EF FF</kbd> stores bytes.</li>
+        <li><kbd>: 00 00</kbd> continues storing.</li>
+        <li><kbd>300R</kbd> runs from $0300.</li>
+        <li><kbd>E000R</kbd> starts BASIC.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Load your own ROM or program</summary>
+      <p>A 256-byte file replaces the monitor at $FF00. A 4096-byte file loads at $E000, where Integer BASIC lives. With a real BASIC ROM there, <kbd>E000R</kbd> runs it on the emulated 6502 instead of the built-in BASIC. Any other size loads at $0300.</p>
+      <p><input type="file" id="file" aria-label="Binary file to load"></p>
+    </details>
+    <details>
+      <summary>What is emulated</summary>
+      <p>The documented 6502 instructions at about 0.96 MHz (1.02 MHz less memory refresh), 4K RAM at $0000 and 4K at $E000, the 6820 keyboard and display port at $D010 to $D013, and the 40 × 24 terminal at 60 characters a second.</p>
+      <p>The original monitor ROM is not included. Its commands and entry points ($FF00, $FF1A, $FF1F, $FFDC, $FFE5, $FFEF) are rewritten here, so programs that jump elsewhere into the ROM will not work. A BRK returns to the monitor. The cassette interface is not included. Apple's BASIC ROM is not included either: <kbd>E000R</kbd> starts a BASIC interpreter written in JavaScript, in the style of Integer BASIC (whole numbers from -32767 to 32767, upper case, # for not equal). It has PRINT, INPUT, IF, GOTO, GOSUB, FOR, DIM, PEEK, POKE, RND, LIST, RUN and NEW, plus BYE to leave. CALL is not supported.</p>
+    </details>
+  </aside>
+</div>
+<footer>
+  <p class="headline"><strong>(Yet another browser-based) Apple I emulator v. 0.1</strong></p>
+  <p>Idea, concept, ESP32 code by Stefano Paganini (C) 2026</p>
+  <p>Part of the Emulator Javascript code built by Claude (C) Anthropic.</p>
+  <p class="legal">All trademarks, service marks, and trade names mentioned on this site are the property of their respective owners.</p>
+</footer>
+
+<script>
+(function(){
+"use strict";
+/* ===== 6502, Apple-1 hardware, monitor and mini assembler. No DOM in here. ===== */
+const OPS = {};
+(function () {
+  const def = (m, list) => { OPS[m] = {}; list.split(' ').forEach(p => { const [k, v] = p.split(':'); OPS[m][k] = parseInt(v, 16); }); };
+  const g1 = (m, b) => { const o = { indx: 0x01, zp: 0x05, imm: 0x09, abs: 0x0D, indy: 0x11, zpx: 0x15, absy: 0x19, absx: 0x1D }; OPS[m] = {}; for (const k in o) if (!(m === 'STA' && k === 'imm')) OPS[m][k] = b + o[k]; };
+  g1('ORA', 0x00); g1('AND', 0x20); g1('EOR', 0x40); g1('ADC', 0x60); g1('STA', 0x80); g1('LDA', 0xA0); g1('CMP', 0xC0); g1('SBC', 0xE0);
+  const sh = (m, b) => { OPS[m] = { zp: b + 0x06, acc: b + 0x0A, abs: b + 0x0E, zpx: b + 0x16, absx: b + 0x1E }; };
+  sh('ASL', 0x00); sh('ROL', 0x20); sh('LSR', 0x40); sh('ROR', 0x60);
+  def('DEC', 'zp:C6 zpx:D6 abs:CE absx:DE'); def('INC', 'zp:E6 zpx:F6 abs:EE absx:FE');
+  def('LDX', 'imm:A2 zp:A6 zpy:B6 abs:AE absy:BE'); def('LDY', 'imm:A0 zp:A4 zpx:B4 abs:AC absx:BC');
+  def('STX', 'zp:86 zpy:96 abs:8E'); def('STY', 'zp:84 zpx:94 abs:8C');
+  def('CPX', 'imm:E0 zp:E4 abs:EC'); def('CPY', 'imm:C0 zp:C4 abs:CC'); def('BIT', 'zp:24 abs:2C');
+  def('JMP', 'abs:4C ind:6C'); def('JSR', 'abs:20');
+  'BRK:00 PHP:08 CLC:18 PLP:28 SEC:38 RTI:40 PHA:48 CLI:58 RTS:60 PLA:68 SEI:78 DEY:88 TXA:8A TYA:98 TXS:9A TAY:A8 TAX:AA CLV:B8 TSX:BA INY:C8 DEX:CA CLD:D8 INX:E8 NOP:EA SED:F8'
+    .split(' ').forEach(p => { const [k, v] = p.split(':'); OPS[k] = { imp: parseInt(v, 16) }; });
+  'BPL:10 BMI:30 BVC:50 BVS:70 BCC:90 BCS:B0 BNE:D0 BEQ:F0'.split(' ').forEach(p => { const [k, v] = p.split(':'); OPS[k] = { rel: parseInt(v, 16) }; });
+})();
+const DECODE = new Array(256).fill(null);
+for (const m in OPS) for (const mode in OPS[m]) DECODE[OPS[m][mode]] = [m, mode];
+const MODELEN = { imp: 1, acc: 1, imm: 2, zp: 2, zpx: 2, zpy: 2, rel: 2, indx: 2, indy: 2, abs: 3, absx: 3, absy: 3, ind: 3 };
+const BASECYC = { imp: 2, acc: 2, imm: 2, zp: 3, zpx: 4, zpy: 4, abs: 4, absx: 4, absy: 4, indx: 6, indy: 5, rel: 2, ind: 5 };
+const hex = (v, n) => v.toString(16).toUpperCase().padStart(n, '0');
+
+class CPU6502 {
+  constructor(bus) { this.bus = bus; this.a = this.x = this.y = 0; this.s = 0xFF; this.pc = 0; this.p = 0x24; }
+  rd(a) { return this.bus.read(a & 0xFFFF); }
+  wr(a, v) { this.bus.write(a & 0xFFFF, v & 0xFF); }
+  push(v) { this.wr(0x100 | this.s, v); this.s = (this.s - 1) & 0xFF; }
+  pull() { this.s = (this.s + 1) & 0xFF; return this.rd(0x100 | this.s); }
+  flag(f, on) { this.p = on ? (this.p | f) : (this.p & ~f); }
+  nz(v) { v &= 0xFF; this.p = (this.p & 0x7D) | (v & 0x80) | (v === 0 ? 2 : 0); return v; }
+  adc(v) {
+    const c = this.p & 1, a = this.a, bin = a + v + c;
+    if (this.p & 8) {
+      let lo = (a & 15) + (v & 15) + c; if (lo > 9) lo = ((lo + 6) & 15) + 16;
+      let r = (a & 0xF0) + (v & 0xF0) + lo;
+      this.flag(2, (bin & 0xFF) === 0); this.flag(0x80, r & 0x80); this.flag(0x40, ~(a ^ v) & (a ^ r) & 0x80);
+      if (r >= 0xA0) r += 0x60;
+      this.flag(1, r > 0xFF); this.a = r & 0xFF;
+    } else {
+      this.flag(0x40, ~(a ^ v) & (a ^ bin) & 0x80); this.flag(1, bin > 0xFF); this.a = this.nz(bin);
+    }
+  }
+  sbc(v) {
+    const a = this.a, c = this.p & 1, bin = a - v - (1 - c);
+    this.flag(0x40, (a ^ v) & (a ^ bin) & 0x80); this.flag(1, bin >= 0); this.nz(bin);
+    if (this.p & 8) {
+      let lo = (a & 15) - (v & 15) + c - 1; if (lo < 0) lo = ((lo - 6) & 15) - 16;
+      let r = (a & 0xF0) - (v & 0xF0) + lo; if (r < 0) r -= 0x60;
+      this.a = r & 0xFF;
+    } else this.a = bin & 0xFF;
+  }
+  cmp(r, v) { this.flag(1, r >= v); this.nz(r - v); }
+  /* runs one instruction; returns cycles used, or -1 for an undocumented opcode */
+  step() {
+    const d = DECODE[this.rd(this.pc)];
+    if (!d) return -1;
+    const [m, mode] = d;
+    this.pc = (this.pc + 1) & 0xFFFF;
+    let ea = 0, cross = 0, base;
+    const next = () => { const v = this.rd(this.pc); this.pc = (this.pc + 1) & 0xFFFF; return v; };
+    const word = () => { const l = next(); return l | (next() << 8); };
+    const indexed = i => { ea = (base + i) & 0xFFFF; cross = (base ^ ea) >> 8 ? 1 : 0; };
+    switch (mode) {
+      case 'imm': ea = this.pc; this.pc = (this.pc + 1) & 0xFFFF; break;
+      case 'zp': ea = next(); break;
+      case 'zpx': ea = (next() + this.x) & 0xFF; break;
+      case 'zpy': ea = (next() + this.y) & 0xFF; break;
+      case 'abs': ea = word(); break;
+      case 'absx': base = word(); indexed(this.x); break;
+      case 'absy': base = word(); indexed(this.y); break;
+      case 'indx': { const z = (next() + this.x) & 0xFF; ea = this.rd(z) | (this.rd((z + 1) & 0xFF) << 8); break; }
+      case 'indy': { const z = next(); base = this.rd(z) | (this.rd((z + 1) & 0xFF) << 8); indexed(this.y); break; }
+      case 'ind': { const p = word(); ea = this.rd(p) | (this.rd((p & 0xFF00) | ((p + 1) & 0xFF)) << 8); break; }
+      case 'rel': { let o = next(); if (o > 127) o -= 256; ea = (this.pc + o) & 0xFFFF; break; }
+    }
+    let cyc = BASECYC[mode];
+    const load = () => { cyc += cross; return this.rd(ea); };
+    const rmw = fn => {
+      if (mode === 'acc') { this.a = this.nz(fn(this.a)); return; }
+      this.wr(ea, this.nz(fn(this.rd(ea))));
+      cyc = { zp: 5, zpx: 6, abs: 6, absx: 7 }[mode];
+    };
+    const store = v => { this.wr(ea, v); if (mode === 'absx' || mode === 'absy') cyc = 5; if (mode === 'indy') cyc = 6; };
+    const branch = c => { if (c) { cyc += 1 + (((this.pc ^ ea) >> 8) ? 1 : 0); this.pc = ea; } };
+    switch (m) {
+      case 'LDA': this.a = this.nz(load()); break;
+      case 'LDX': this.x = this.nz(load()); break;
+      case 'LDY': this.y = this.nz(load()); break;
+      case 'STA': store(this.a); break;
+      case 'STX': store(this.x); break;
+      case 'STY': store(this.y); break;
+      case 'ORA': this.a = this.nz(this.a | load()); break;
+      case 'AND': this.a = this.nz(this.a & load()); break;
+      case 'EOR': this.a = this.nz(this.a ^ load()); break;
+      case 'ADC': this.adc(load()); break;
+      case 'SBC': this.sbc(load()); break;
+      case 'CMP': this.cmp(this.a, load()); break;
+      case 'CPX': this.cmp(this.x, load()); break;
+      case 'CPY': this.cmp(this.y, load()); break;
+      case 'BIT': { const v = load(); this.p = (this.p & 0x3D) | (v & 0xC0) | ((v & this.a) ? 0 : 2); break; }
+      case 'ASL': rmw(v => { this.flag(1, v & 0x80); return (v << 1) & 0xFF; }); break;
+      case 'LSR': rmw(v => { this.flag(1, v & 1); return v >> 1; }); break;
+      case 'ROL': rmw(v => { const c = this.p & 1; this.flag(1, v & 0x80); return ((v << 1) | c) & 0xFF; }); break;
+      case 'ROR': rmw(v => { const c = this.p & 1; this.flag(1, v & 1); return (v >> 1) | (c << 7); }); break;
+      case 'INC': rmw(v => (v + 1) & 0xFF); break;
+      case 'DEC': rmw(v => (v - 1) & 0xFF); break;
+      case 'INX': this.x = this.nz(this.x + 1); break;
+      case 'INY': this.y = this.nz(this.y + 1); break;
+      case 'DEX': this.x = this.nz(this.x - 1); break;
+      case 'DEY': this.y = this.nz(this.y - 1); break;
+      case 'TAX': this.x = this.nz(this.a); break;
+      case 'TAY': this.y = this.nz(this.a); break;
+      case 'TXA': this.a = this.nz(this.x); break;
+      case 'TYA': this.a = this.nz(this.y); break;
+      case 'TSX': this.x = this.nz(this.s); break;
+      case 'TXS': this.s = this.x; break;
+      case 'CLC': this.p &= ~1; break; case 'SEC': this.p |= 1; break;
+      case 'CLI': this.p &= ~4; break; case 'SEI': this.p |= 4; break;
+      case 'CLD': this.p &= ~8; break; case 'SED': this.p |= 8; break;
+      case 'CLV': this.p &= ~0x40; break;
+      case 'NOP': break;
+      case 'PHA': this.push(this.a); cyc = 3; break;
+      case 'PHP': this.push(this.p | 0x30); cyc = 3; break;
+      case 'PLA': this.a = this.nz(this.pull()); cyc = 4; break;
+      case 'PLP': this.p = (this.pull() | 0x20) & ~0x10; cyc = 4; break;
+      case 'JMP': this.pc = ea; cyc = mode === 'abs' ? 3 : 5; break;
+      case 'JSR': { const r = (this.pc - 1) & 0xFFFF; this.push(r >> 8); this.push(r & 0xFF); this.pc = ea; cyc = 6; break; }
+      case 'RTS': { const l = this.pull(); this.pc = ((l | (this.pull() << 8)) + 1) & 0xFFFF; cyc = 6; break; }
+      case 'RTI': { this.p = (this.pull() | 0x20) & ~0x10; const l = this.pull(); this.pc = l | (this.pull() << 8); cyc = 6; break; }
+      case 'BRK': cyc = 7; break; /* handled by the machine */
+      case 'BPL': branch(!(this.p & 0x80)); break; case 'BMI': branch(this.p & 0x80); break;
+      case 'BVC': branch(!(this.p & 0x40)); break; case 'BVS': branch(this.p & 0x40); break;
+      case 'BCC': branch(!(this.p & 1)); break; case 'BCS': branch(this.p & 1); break;
+      case 'BNE': branch(!(this.p & 2)); break; case 'BEQ': branch(this.p & 2); break;
+    }
+    return cyc;
+  }
+}
+
+/* ---- small two-pass assembler ---- */
+function assemble(src, org = 0x300) {
+  const sym = {}, lines = src.replace(/^\n+|\s+$/g, '').split('\n');
+  let out = [], entry = null;
+  const value = (e, pass) => {
+    e = e.trim();
+    if (e[0] === '<') return value(e.slice(1), pass) & 0xFF;
+    if (e[0] === '>') return value(e.slice(1), pass) >> 8;
+    if (e[0] === "'") return e.charCodeAt(1) | 0x80;           /* keyboard ASCII has bit 7 set */
+    const m = e.match(/^(.+?)([+-])(\d+)$/);
+    if (m) return value(m[1], pass) + (m[2] === '+' ? 1 : -1) * +m[3];
+    if (e[0] === '$') return parseInt(e.slice(1), 16);
+    if (/^\d+$/.test(e)) return +e;
+    if (e in sym) return sym[e];
+    if (pass === 2) throw new Error('Unknown symbol ' + e);
+    return 0xFFFF;
+  };
+  for (let pass = 1; pass <= 2; pass++) {
+    let pc = org; out = [];
+    for (const raw of lines) {
+      const cut = raw.indexOf(';');
+      let line = (cut < 0 ? raw : raw.slice(0, cut)).trim();
+      const comment = cut < 0 ? '' : raw.slice(cut + 1).trim();
+      const row = { addr: null, bytes: [], label: '', code: line, comment };
+      let m;
+      if ((m = line.match(/^(\w+)\s*=\s*(.+)$/))) { sym[m[1]] = value(m[2], pass); out.push(row); continue; }
+      if ((m = line.match(/^(\w+):\s*(.*)$/))) { sym[m[1]] = pc; row.label = m[1]; line = m[2]; row.code = line; }
+      if (line.startsWith('.org')) pc = value(line.slice(4), pass);
+      else if (line.startsWith('.byte')) { row.addr = pc; row.bytes = line.slice(5).split(',').map(v => value(v, pass) & 0xFF); }
+      else if (line.startsWith('.asc')) { row.addr = pc; row.bytes = Array.from(line.match(/"(.*)"/)[1], c => c.charCodeAt(0) | 0x80); }
+      else if (line) {
+        const [, mn, arg = ''] = line.match(/^(\w+)\s*(.*)$/);
+        const op = OPS[mn.toUpperCase()];
+        if (!op) throw new Error('Unknown instruction ' + mn);
+        if (entry === null) entry = pc;
+        let mode, v = 0; const a = arg.trim();
+        if (op.rel !== undefined) { mode = 'rel'; v = value(a, pass); }
+        else if (!a || a === 'A') mode = op.imp !== undefined ? 'imp' : 'acc';
+        else if (a[0] === '#') { mode = 'imm'; v = value(a.slice(1), pass); }
+        else if ((m = a.match(/^\((.+)\),Y$/i))) { mode = 'indy'; v = value(m[1], pass); }
+        else if ((m = a.match(/^\((.+),X\)$/i))) { mode = 'indx'; v = value(m[1], pass); }
+        else if ((m = a.match(/^\((.+)\)$/))) { mode = 'ind'; v = value(m[1], pass); }
+        else {
+          m = a.match(/^(.+?)(?:,([XY]))?$/i); v = value(m[1], pass);
+          const ix = (m[2] || '').toLowerCase();
+          mode = (v < 0x100 && op['zp' + ix] !== undefined) ? 'zp' + ix : 'abs' + ix;
+        }
+        if (op[mode] === undefined) throw new Error('Bad addressing mode: ' + line);
+        row.addr = pc; row.bytes = [op[mode]];
+        if (mode === 'rel') {
+          const off = v - (pc + 2);
+          if (pass === 2 && (off < -128 || off > 127)) throw new Error('Branch out of range: ' + line);
+          row.bytes.push(off & 0xFF);
+        } else if (MODELEN[mode] === 2) row.bytes.push(v & 0xFF);
+        else if (MODELEN[mode] === 3) row.bytes.push(v & 0xFF, (v >> 8) & 0xFF);
+      }
+      pc += row.bytes.length;
+      out.push(row);
+    }
+  }
+  return { rows: out, entry, symbols: sym };
+}
+
+/* ---- the 40 x 24 terminal: its own shift register memory, separate from the CPU ---- */
+class Terminal {
+  constructor() { this.clear(); }
+  clear() { this.lines = Array.from({ length: 24 }, () => new Array(40).fill(' ')); this.col = 0; this.row = 0; this.dirty = true; }
+  newline() {
+    this.col = 0;
+    if (this.row < 23) this.row++;
+    else { this.lines.shift(); this.lines.push(new Array(40).fill(' ')); }
+  }
+  put(byte) {
+    let c = byte & 0x7F;
+    if (c === 0x0D) { this.newline(); this.dirty = true; return; }
+    if (c < 0x20) return;
+    if (c >= 0x60) c -= 0x20;                  /* the 2513 has upper case only */
+    this.lines[this.row][this.col] = String.fromCharCode(c);
+    if (++this.col === 40) this.newline();
+    this.dirty = true;
+  }
+  text() { return this.lines.map(l => l.join('').trimEnd()).join('\n'); }
+}
+
+/* ---- an Integer BASIC style interpreter, written in JavaScript ---- */
+class BasicError extends Error {}
+const BASIC_EXIT = { exit: true };
+const BASIC_KW = new Set(['REM', 'PRINT', 'INPUT', 'LET', 'IF', 'THEN', 'GOTO', 'GOSUB', 'RETURN', 'FOR', 'TO', 'STEP', 'NEXT', 'END', 'STOP', 'DIM', 'POKE', 'CALL', 'CLR', 'NEW', 'LIST', 'RUN', 'DEL', 'TAB', 'BYE', 'AND', 'OR', 'NOT', 'MOD', 'ABS', 'SGN', 'RND', 'PEEK', 'LEN', 'ASC']);
+function basicTokenize(s) {
+  const t = []; let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === ' ' || c === '\t') { i++; continue; }
+    if (c === '"') { const j = s.indexOf('"', i + 1); if (j < 0) throw new BasicError('SYNTAX'); t.push({ t: 'str', v: s.slice(i + 1, j) }); i = j + 1; continue; }
+    if (c >= '0' && c <= '9') {
+      let j = i; while (j < s.length && s[j] >= '0' && s[j] <= '9') j++;
+      const v = parseInt(s.slice(i, j), 10); if (v > 32767) throw new BasicError('>32767');
+      t.push({ t: 'num', v }); i = j; continue;
+    }
+    if (/[A-Za-z]/.test(c)) {
+      let j = i + 1; while (j < s.length && /[A-Za-z0-9]/.test(s[j])) j++;
+      if (s[j] === '$') j++;
+      const id = s.slice(i, j).toUpperCase();
+      t.push({ t: 'id', v: id });
+      if (id === 'REM') { t.push({ t: 'rem', v: s.slice(j).trim() }); break; }
+      i = j; continue;
+    }
+    const two = s.slice(i, i + 2);
+    if (two === '<>' || two === '<=' || two === '>=') { t.push({ t: 'op', v: two }); i += 2; continue; }
+    if ('+-*/^()=<>#,;:'.includes(c)) { t.push({ t: 'op', v: c }); i++; continue; }
+    throw new BasicError('SYNTAX');
+  }
+  return t;
+}
+
+class Basic {
+  constructor(m, cold, preload) {
+    this.m = m; this.prog = m.basicProg;
+    if (cold) { this.prog.length = 0; (preload || []).forEach(l => this.store(l)); }
+    this.vars = new Map(); this.arrs = new Map(); this.strs = new Map();
+    this.loops = []; this.gos = []; this.cur = 0;
+    this.gen = this.main();
+  }
+  step() { const r = this.gen.next(); return r.done ? -1 : (r.value || 100); }
+
+  /* ---- terminal and keyboard, paced by the machine's cycle count ---- */
+  *put(code) {
+    const m = this.m;
+    while (m.cycles < m.busyUntil) yield Math.max(40, Math.min(m.busyUntil - m.cycles, 2000));
+    m.display(code | 0x80);
+    yield 40;
+  }
+  *say(s) { for (const ch of s) yield* this.put(ch === '\n' || ch === '\r' ? 13 : ch.charCodeAt(0)); }
+  *key() {
+    const m = this.m;
+    for (;;) { m.strobe(); if (m.kbdReady) { m.kbdReady = false; return m.kbd & 0x7F; } yield 300; }
+  }
+  *readLine() {
+    let s = '';
+    for (;;) {
+      const c = yield* this.key();
+      if (c === 0x0D) { yield* this.put(13); return s; }
+      if (c === 0x1B) { yield* this.say('\\\r'); return null; }
+      if (c === 0x5F) { if (s.length) { s = s.slice(0, -1); yield* this.put(0x5F); } continue; }
+      if (c >= 0x20 && c <= 0x5F && s.length < 120) { s += String.fromCharCode(c); yield* this.put(c); }
+    }
+  }
+  *prompt() { if (this.m.term.col) yield* this.put(13); yield* this.say('>'); }
+
+  /* ---- command loop ---- */
+  *main() {
+    try {
+      for (;;) {
+        yield* this.prompt();
+        const line = yield* this.readLine();
+        if (line !== null) yield* this.handle(line);
+      }
+    } catch (e) { if (e === BASIC_EXIT) return; throw e; }
+  }
+  *handle(line) {
+    this.cur = 0;
+    try {
+      if (/^\s*\d/.test(line)) { this.store(line); return; }
+      if (!line.trim()) return;
+      yield* this.runLoop({ tk: basicTokenize(line), p: 0, li: -1 });
+    } catch (e) {
+      if (!(e instanceof BasicError)) throw e;
+      if (this.m.term.col) yield* this.put(13);
+      if (e.message === 'STOPPED') yield* this.say('*** STOPPED' + (this.cur ? ' AT ' + this.cur : '') + '\r');
+      else yield* this.say('*** ' + e.message + ' ERR' + (this.cur ? ' IN ' + this.cur : '') + '\r');
+      this.loops.length = 0; this.gos.length = 0;
+    }
+  }
+  store(text) {
+    const mm = /^\s*(\d+)\s?(.*)$/.exec(text), n = parseInt(mm[1], 10);
+    if (n > 32767) throw new BasicError('>32767');
+    const rest = mm[2].trim(), i = this.prog.findIndex(l => l.n >= n), same = i >= 0 && this.prog[i].n === n;
+    if (!rest) { if (same) this.prog.splice(i, 1); return; }
+    const e = { n, toks: basicTokenize(rest), text: rest };
+    if (same) this.prog[i] = e; else if (i < 0) this.prog.push(e); else this.prog.splice(i, 0, e);
+  }
+  *runLoop(pos) {
+    const m = this.m;
+    while (pos) {
+      yield 350;
+      m.strobe();
+      if (m.kbdReady && (m.kbd & 0x7F) === 0x1B) { m.kbdReady = false; throw new BasicError('STOPPED'); }
+      pos = yield* this.exec(pos);
+    }
+  }
+  clearVars() { this.vars.clear(); this.arrs.clear(); this.strs.clear(); this.loops.length = 0; this.gos.length = 0; }
+
+  /* ---- positions: {tk: tokens, p: index, li: program line index or -1 for a typed line} ---- */
+  lineAt(i) { return i < this.prog.length ? { tk: this.prog[i].toks, p: 0, li: i } : null; }
+  end(li) { return li >= 0 ? this.lineAt(li + 1) : null; }
+  jumpTo(n) { const i = this.prog.findIndex(l => l.n === n); if (i < 0) throw new BasicError('BAD BRANCH'); return this.lineAt(i); }
+  follow() {
+    const t = this.tk[this.p];
+    if (!t) return this.end(this.li);
+    if (t.t === 'op' && t.v === ':') { this.p++; return this.tk[this.p] ? { tk: this.tk, p: this.p, li: this.li } : this.end(this.li); }
+    throw new BasicError('SYNTAX');
+  }
+  pk() { return this.tk[this.p]; }
+  isOp(v) { const t = this.tk[this.p]; return !!t && t.t === 'op' && t.v === v; }
+  isId(v) { const t = this.tk[this.p]; return !!t && t.t === 'id' && t.v === v; }
+  expect(v) { if (!this.isOp(v)) throw new BasicError('SYNTAX'); this.p++; }
+  expectId(v) { if (!this.isId(v)) throw new BasicError('SYNTAX'); this.p++; }
+  n(v) { if (typeof v !== 'number') throw new BasicError('SYNTAX'); return v; }
+  s(v) { if (typeof v !== 'string') throw new BasicError('SYNTAX'); return v; }
+  chk(v) { if (v > 32767 || v < -32767) throw new BasicError('>32767'); return v; }
+
+  /* ---- expressions ---- */
+  expr() { return this.orE(); }
+  orE() { let a = this.andE(); while (this.isId('OR')) { this.p++; const b = this.andE(); a = (this.n(a) || this.n(b)) ? 1 : 0; } return a; }
+  andE() { let a = this.cmp(); while (this.isId('AND')) { this.p++; const b = this.cmp(); a = (this.n(a) && this.n(b)) ? 1 : 0; } return a; }
+  cmp() {
+    let a = this.add();
+    for (;;) {
+      const t = this.tk[this.p];
+      if (!t || t.t !== 'op' || !['=', '#', '<>', '<', '>', '<=', '>='].includes(t.v)) return a;
+      this.p++;
+      const b = this.add();
+      if (typeof a !== typeof b) throw new BasicError('SYNTAX');
+      const o = t.v;
+      a = (o === '=' ? a === b : o === '#' || o === '<>' ? a !== b : o === '<' ? a < b : o === '>' ? a > b : o === '<=' ? a <= b : a >= b) ? 1 : 0;
+    }
+  }
+  add() {
+    let a = this.mul();
+    while (this.isOp('+') || this.isOp('-')) { const o = this.tk[this.p++].v, b = this.n(this.mul()); a = this.chk(o === '+' ? this.n(a) + b : this.n(a) - b); }
+    return a;
+  }
+  mul() {
+    let a = this.pow();
+    for (;;) {
+      if (this.isOp('*')) { this.p++; a = this.chk(this.n(a) * this.n(this.pow())); }
+      else if (this.isOp('/') || this.isId('MOD')) {
+        const mod = this.tk[this.p++].v === 'MOD', b = this.n(this.pow());
+        if (b === 0) throw new BasicError('>32767');
+        a = mod ? this.n(a) - Math.trunc(a / b) * b : Math.trunc(this.n(a) / b);
+      } else return a;
+    }
+  }
+  pow() {
+    let a = this.unary();
+    while (this.isOp('^')) { this.p++; const e = this.n(this.unary()); let r = 1; for (let i = 0; i < e; i++) r = this.chk(r * this.n(a)); a = e < 0 ? 0 : r; }
+    return a;
+  }
+  unary() {
+    if (this.isOp('-')) { this.p++; return this.chk(-this.n(this.unary())); }
+    if (this.isOp('+')) { this.p++; return this.n(this.unary()); }
+    if (this.isId('NOT')) { this.p++; return this.n(this.unary()) === 0 ? 1 : 0; }
+    return this.primary();
+  }
+  primary() {
+    const t = this.tk[this.p++];
+    if (!t) throw new BasicError('SYNTAX');
+    if (t.t === 'num' || t.t === 'str') return t.v;
+    if (t.t === 'op' && t.v === '(') { const v = this.expr(); this.expect(')'); return v; }
+    if (t.t !== 'id') throw new BasicError('SYNTAX');
+    if (['ABS', 'SGN', 'RND', 'PEEK', 'LEN', 'ASC'].includes(t.v)) {
+      this.expect('('); const a = this.expr(); this.expect(')');
+      switch (t.v) {
+        case 'ABS': return Math.abs(this.n(a));
+        case 'SGN': return Math.sign(this.n(a));
+        case 'RND': { const x = this.n(a); return x > 0 ? Math.floor(Math.random() * x) : 0; }
+        case 'PEEK': return this.m.read(this.n(a) & 0xFFFF);
+        case 'LEN': return this.s(a).length;
+        default: { const s = this.s(a); return s.length ? s.charCodeAt(0) : 0; }
+      }
+    }
+    if (BASIC_KW.has(t.v)) throw new BasicError('SYNTAX');
+    if (t.v.endsWith('$')) return this.strv(t.v).v;
+    if (this.isOp('(')) {
+      this.p++; const i = this.n(this.expr()); this.expect(')');
+      const a = this.arrs.get(t.v);
+      if (!a) throw new BasicError('DIM');
+      if (i < 0 || i >= a.length) throw new BasicError('RANGE');
+      return a[i];
+    }
+    return this.vars.get(t.v) || 0;
+  }
+  strv(name) { const s = this.strs.get(name); if (!s) throw new BasicError('DIM'); return s; }
+  assign() {
+    const t = this.tk[this.p++];
+    if (!t || t.t !== 'id' || BASIC_KW.has(t.v)) throw new BasicError('SYNTAX');
+    if (t.v.endsWith('$')) {
+      this.expect('='); const v = this.s(this.expr()), s = this.strv(t.v);
+      if (v.length > s.max) throw new BasicError('STRING');
+      s.v = v; return;
+    }
+    let idx = null;
+    if (this.isOp('(')) { this.p++; idx = this.n(this.expr()); this.expect(')'); }
+    this.expect('=');
+    const v = this.chk(this.n(this.expr()));
+    this.setNum(t.v, idx, v);
+  }
+  setNum(name, idx, v) {
+    if (idx === null) { this.vars.set(name, v); return; }
+    const a = this.arrs.get(name);
+    if (!a) throw new BasicError('DIM');
+    if (idx < 0 || idx >= a.length) throw new BasicError('RANGE');
+    a[idx] = v;
+  }
+
+  /* ---- statements ---- */
+  *exec(pos) {
+    this.tk = pos.tk; this.p = pos.p; this.li = pos.li;
+    if (pos.li >= 0) this.cur = this.prog[pos.li].n;
+    const t = this.tk[this.p];
+    if (!t) return this.end(this.li);
+    if (t.t !== 'id') throw new BasicError('SYNTAX');
+    this.p++;
+    switch (t.v) {
+      case 'REM': this.p = this.tk.length; return this.follow();
+      case 'PRINT': yield* this.sPrint(); return this.follow();
+      case 'INPUT': yield* this.sInput(); return this.follow();
+      case 'LET': this.assign(); return this.follow();
+      case 'IF': {
+        const c = this.n(this.expr()); this.expectId('THEN');
+        if (c === 0) return this.end(this.li);
+        const nt = this.pk();
+        if (nt && nt.t === 'num') { this.p++; return this.jumpTo(nt.v); }
+        return yield* this.exec({ tk: this.tk, p: this.p, li: this.li });
+      }
+      case 'GOTO': return this.jumpTo(this.n(this.expr()));
+      case 'GOSUB': { const n = this.n(this.expr()); this.gos.push(this.follow()); return this.jumpTo(n); }
+      case 'RETURN': if (!this.gos.length) throw new BasicError('BAD RETURN'); return this.gos.pop();
+      case 'FOR': {
+        const v = this.tk[this.p++]; if (!v || v.t !== 'id' || BASIC_KW.has(v.v) || v.v.endsWith('$')) throw new BasicError('SYNTAX');
+        this.expect('='); const a = this.chk(this.n(this.expr())); this.expectId('TO'); const b = this.chk(this.n(this.expr()));
+        let step = 1; if (this.isId('STEP')) { this.p++; step = this.chk(this.n(this.expr())); }
+        this.vars.set(v.v, a);
+        const resume = this.follow(), i = this.loops.findIndex(l => l.name === v.v);
+        if (i >= 0) this.loops.length = i;
+        this.loops.push({ name: v.v, end: b, step, resume });
+        return resume;
+      }
+      case 'NEXT': {
+        let name = null; const nt = this.pk();
+        if (nt && nt.t === 'id' && !BASIC_KW.has(nt.v)) { name = nt.v; this.p++; }
+        const after = this.follow();
+        const i = name === null ? this.loops.length - 1 : this.loops.map(l => l.name).lastIndexOf(name);
+        if (i < 0) throw new BasicError('BAD NEXT');
+        const L = this.loops[i], v = this.chk((this.vars.get(L.name) || 0) + L.step);
+        this.vars.set(L.name, v);
+        if (L.step >= 0 ? v <= L.end : v >= L.end) { this.loops.length = i + 1; return L.resume; }
+        this.loops.length = i; return after;
+      }
+      case 'END': case 'STOP': return null;
+      case 'DIM':
+        for (;;) {
+          const d = this.tk[this.p++]; if (!d || d.t !== 'id' || BASIC_KW.has(d.v)) throw new BasicError('SYNTAX');
+          this.expect('('); const n = this.n(this.expr()); this.expect(')');
+          if (n < 0 || n > 4000) throw new BasicError('RANGE');
+          if (d.v.endsWith('$')) this.strs.set(d.v, { max: n, v: '' }); else this.arrs.set(d.v, new Array(n + 1).fill(0));
+          if (this.isOp(',')) { this.p++; continue; }
+          break;
+        }
+        return this.follow();
+      case 'POKE': { const a = this.n(this.expr()); this.expect(','); const v = this.n(this.expr()); this.m.write(a & 0xFFFF, v & 0xFF); return this.follow(); }
+      case 'CALL': throw new BasicError('NO CALL');
+      case 'CLR': this.clearVars(); return this.follow();
+      case 'NEW': this.prog.length = 0; this.clearVars(); return null;
+      case 'LIST': yield* this.sList(); return this.follow();
+      case 'RUN': {
+        const nt = this.pk(), n = nt && nt.t !== 'op' ? this.n(this.expr()) : null;
+        this.clearVars();
+        return n === null ? this.lineAt(0) : this.jumpTo(n);
+      }
+      case 'DEL': { const a = this.n(this.expr()); this.expect(','); const b = this.n(this.expr()); for (let i = this.prog.length - 1; i >= 0; i--) if (this.prog[i].n >= a && this.prog[i].n <= b) this.prog.splice(i, 1); return null; }
+      case 'TAB': { const n = Math.min(40, this.n(this.expr())); while (this.m.term.col < n - 1) yield* this.put(0x20); return this.follow(); }
+      case 'BYE': throw BASIC_EXIT;
+      default: this.p--; this.assign(); return this.follow();
+    }
+  }
+  *sPrint() {
+    let newline = true;
+    for (;;) {
+      const t = this.pk();
+      if (!t || (t.t === 'op' && t.v === ':')) break;
+      if (t.t === 'op' && (t.v === ';' || t.v === ',')) {
+        this.p++; newline = false;
+        if (t.v === ',') yield* this.say(' '.repeat(8 - (this.m.term.col % 8)));
+        continue;
+      }
+      const v = this.expr();
+      yield* this.say(String(v)); newline = true;
+    }
+    if (newline) yield* this.put(13);
+  }
+  *sInput() {
+    let prompt = null; const t0 = this.pk();
+    if (t0 && t0.t === 'str') { prompt = t0.v; this.p++; if (this.isOp(',') || this.isOp(';')) this.p++; }
+    const targets = [];
+    for (;;) {
+      const t = this.tk[this.p++];
+      if (!t || t.t !== 'id' || BASIC_KW.has(t.v)) throw new BasicError('SYNTAX');
+      let idx = null;
+      if (!t.v.endsWith('$') && this.isOp('(')) { this.p++; idx = this.n(this.expr()); this.expect(')'); }
+      targets.push({ name: t.v, idx });
+      if (this.isOp(',')) { this.p++; continue; }
+      break;
+    }
+    for (;;) {
+      const vals = []; let first = true;
+      while (vals.length < targets.length) {
+        yield* this.say(first ? (prompt !== null ? prompt : '?') : '??'); first = false;
+        const line = yield* this.readLine();
+        if (line === null) throw new BasicError('STOPPED');
+        if (targets.length === 1) vals.push(line); else line.split(',').forEach(x => vals.push(x.trim()));
+      }
+      if (targets.some((tg, i) => !tg.name.endsWith('$') && !/^\s*-?\d+\s*$/.test(vals[i]))) { yield* this.say('*** SYNTAX ERR\r'); continue; }
+      targets.forEach((tg, i) => {
+        if (tg.name.endsWith('$')) { const s = this.strv(tg.name); if (vals[i].length > s.max) throw new BasicError('STRING'); s.v = vals[i]; }
+        else this.setNum(tg.name, tg.idx, this.chk(parseInt(vals[i], 10)));
+      });
+      return;
+    }
+  }
+  *sList() {
+    let lo = 0, hi = 32767; const t = this.pk();
+    if (t && t.t !== 'op') { lo = hi = this.n(this.expr()); if (this.isOp(',')) { this.p++; hi = this.n(this.expr()); } }
+    for (const l of this.prog.slice()) if (l.n >= lo && l.n <= hi) yield* this.say(l.n + ' ' + l.text + '\r');
+  }
+}
+
+/* ---- the machine ---- */
+const CHAR_CYCLES = 16000;   /* one character per video frame */
+const CPU_HZ = 960000;
+
+/* output subroutines at the monitor's documented addresses */
+const ROMSRC = `
+        .org $FFDC
+prbyte: PHA
+        LSR
+        LSR
+        LSR
+        LSR
+        JSR prhex
+        PLA
+prhex:  AND #$0F
+        ORA #$B0
+        CMP #$BA
+        BCC echo
+        ADC #6
+echo:   BIT $D012
+        BMI echo
+        STA $D012
+        RTS`;
+
+class Apple1 {
+  constructor() {
+    this.low = new Uint8Array(0x1000);      /* bank W, $0000 */
+    this.high = new Uint8Array(0x1000);     /* bank X, $E000 */
+    this.rom = new Uint8Array(0x100);
+    assemble(ROMSRC).rows.forEach(r => r.bytes.forEach((b, i) => this.rom[r.addr + i - 0xFF00] = b));
+    this.rom.set([0x00, 0x0F, 0x00, 0xFF, 0x00, 0x00], 0xFA);   /* NMI, RESET, IRQ vectors */
+    this.userRom = false;
+    this.cpu = new CPU6502(this);
+    this.term = new Terminal();
+    this.cycles = 0; this.fast = false;
+    this.touched = {}; this.onKeyTaken = () => {};
+    this.basicProg = []; this.basicPreload = null; this.basic = null;
+    this.reset();
+  }
+  reset() {
+    this.keys = [];                          /* typed but not yet strobed into the PIA */
+    this.kbd = 0x80; this.kbdReady = false;
+    this.cra = this.crb = 0; this.ddrb = 0;
+    this.busyUntil = 0;
+    this.out = ''; this.line = ''; this.pendingRun = null; this.xam = 0; this.st = 0;
+    this.halted = false; this.message = ''; this.basic = null; this.basicPreload = null;
+    this.cpu.p = 0x24; this.cpu.s = 0xFF;
+    this.cpu.pc = this.rom[0xFC] | (this.rom[0xFD] << 8);
+  }
+
+  /* ---- memory map ---- */
+  read(a) {
+    if (a < 0x1000) { this.touched.low = 1; return this.low[a]; }
+    if (a >= 0xE000 && a < 0xF000) { this.touched.high = 1; return this.high[a - 0xE000]; }
+    if (a >= 0xFF00) { this.touched.rom = 1; return this.rom[a - 0xFF00]; }
+    if ((a & 0xF010) === 0xD010) return this.piaRead(a & 3);
+    return 0;
+  }
+  write(a, v) {
+    if (a < 0x1000) { this.touched.low = 1; this.low[a] = v; }
+    else if (a >= 0xE000 && a < 0xF000) { this.touched.high = 1; this.high[a - 0xE000] = v; }
+    else if ((a & 0xF010) === 0xD010) this.piaWrite(a & 3, v);
+  }
+  strobe() {
+    if (!this.kbdReady && this.keys.length) { this.kbd = this.keys.shift() | 0x80; this.kbdReady = true; this.touched.kbd = 1; this.onKeyTaken(); }
+  }
+  piaRead(r) {
+    this.touched.pia = 1;
+    if (r === 0) { this.strobe(); this.kbdReady = false; return this.kbd; }
+    if (r === 1) { this.strobe(); return (this.cra & 0x3F) | (this.kbdReady ? 0x80 : 0); }
+    if (r === 2) return (this.crb & 4) ? (this.cycles < this.busyUntil ? 0x80 : 0) : this.ddrb;
+    return this.crb & 0x3F;
+  }
+  piaWrite(r, v) {
+    this.touched.pia = 1;
+    if (r === 1) this.cra = v;
+    else if (r === 3) this.crb = v;
+    else if (r === 2) {
+      if (!(this.crb & 4)) this.ddrb = v;
+      else if (this.cycles >= this.busyUntil) this.display(v);
+    }
+  }
+  display(v) {
+    this.term.put(v); this.touched.video = 1;
+    this.busyUntil = this.cycles + (this.fast ? 20 : CHAR_CYCLES);
+  }
+  key(code) { if (this.keys.length < 8192) this.keys.push(code & 0x7F); }
+
+  /* ---- monitor: a re-implementation of the line editor and commands ---- */
+  print(s) { this.out += s; }
+  trap() {
+    const c = this.cpu;
+    switch (c.pc) {
+      case 0xFF00:                                   /* reset entry */
+        c.p &= ~8; this.cra = this.crb = 0xA7; this.ddrb = 0x7F;
+        this.line = ''; this.print('\\\r'); c.pc = 0xFF29; return 20;
+      case 0xFF1A: this.line = ''; this.print('\\\r'); c.pc = 0xFF29; return 20;
+      case 0xFF1F: this.line = ''; this.print('\r'); c.pc = 0xFF29; return 20;
+      case 0xFF29: {                                 /* wait for a line */
+        if (this.out) {
+          if (this.cycles < this.busyUntil) return Math.min(this.busyUntil - this.cycles, 2000);
+          this.display(this.out.charCodeAt(0)); this.out = this.out.slice(1);
+          return 20;
+        }
+        if (this.pendingRun !== null) { c.pc = this.pendingRun; this.pendingRun = null; return 20; }
+        this.strobe();
+        if (!this.kbdReady) return 200;
+        this.kbdReady = false;
+        this.typed(this.kbd & 0x7F);
+        return 40;
+      }
+    }
+    return 0;
+  }
+  typed(ch) {
+    this.print(String.fromCharCode(ch));
+    if (ch === 0x5F) this.line = this.line.slice(0, -1);              /* _ rubs out */
+    else if (ch === 0x1B) { this.line = ''; this.print('\\\r'); }     /* ESC */
+    else if (ch === 0x0D) { const l = this.line; this.line = ''; this.command(l); }
+    else {
+      this.line += String.fromCharCode(ch);
+      if (this.line.length > 127) { this.line = ''; this.print('\\\r'); }
+    }
+  }
+  command(line) {
+    const tokens = line.toUpperCase().match(/[0-9A-F]+|[.:R]|[^ ,]/g) || [];
+    let mode = 'xam';
+    const show = a => this.print(' ' + hex(this.read(a), 2));
+    const head = a => this.print('\r' + hex(a, 4) + ':');
+    for (const t of tokens) {
+      if (t === '.') mode = 'block';
+      else if (t === ':') mode = 'store';
+      else if (t === 'R') { this.pendingRun = this.xam; }
+      else if (/^[0-9A-F]+$/.test(t)) {
+        const v = parseInt(t.slice(-4), 16);
+        if (mode === 'store') { this.write(this.st, v & 0xFF); this.st = (this.st + 1) & 0xFFFF; }
+        else if (mode === 'block') {
+          for (let a = this.xam + 1; a <= v; a++) { if ((a & 7) === 0) head(a); show(a); this.xam = a; }
+          mode = 'xam';
+        } else { this.xam = this.st = v; head(v); show(v); }
+      } else { this.print('\\\r'); return; }
+    }
+    this.print('\r');
+  }
+  get inMonitor() { return this.cpu.pc === 0xFF29; }
+
+  /* ---- execution ---- */
+  stop(msg) { this.halted = true; this.message = msg; }
+  stepOne() {
+    const c = this.cpu;
+    let used = 0;
+    if (this.basic) {                                /* the built-in BASIC runs instead of 6502 code */
+      try { used = this.basic.step(); } catch (e) { this.message = 'BASIC stopped: ' + e.message; used = -1; }
+      if (used < 0) { this.basic = null; c.pc = 0xFF1A; used = 20; }
+      this.touched.high = 1; this.touched.low = 1;
+      this.cycles += used; return used;
+    }
+    if ((c.pc === 0xE000 || c.pc === 0xE2B3) && !this.userRom && !this.high[0]) {   /* E000R cold start, E2B3R warm start */
+      this.basic = new Basic(this, c.pc === 0xE000, this.basicPreload); this.basicPreload = null;
+      c.pc = 0xE000; this.cycles += 20; return 20;
+    }
+    if (c.pc >= 0xFF00 && !this.userRom) used = this.trap();
+    if (!used) {
+      const at = c.pc;
+      if (this.read(at) === 0 && !this.userRom) {
+        this.message = 'BRK at $' + hex(at, 4) + '. Back in the monitor.';
+        c.pc = 0xFF1A; used = 7;
+      } else {
+        used = c.step();
+        if (used < 0) { this.stop('Undefined opcode $' + hex(this.read(at), 2) + ' at $' + hex(at, 4) + '. Press RESET.'); return 100; }
+        if (this.userRom && this.read(at) === 0) {   /* real BRK through the vector */
+          const r = (at + 2) & 0xFFFF; c.push(r >> 8); c.push(r & 0xFF); c.push(c.p | 0x30); c.p |= 4;
+          c.pc = this.rom[0xFE] | (this.rom[0xFF] << 8);
+        }
+      }
+    }
+    this.cycles += used;
+    return used;
+  }
+  run(budget) { while (budget > 0 && !this.halted) budget -= this.stepOne(); }
+
+  load(addr, bytes) { bytes.forEach((b, i) => this.write((addr + i) & 0xFFFF, b)); }
+  /* jump into a loaded program the way "addr R" would */
+  start(addr) {
+    this.reset();
+    this.cra = this.crb = 0xA7; this.ddrb = 0x7F;
+    this.cpu.pc = addr;
+  }
+}
+
+function disasm(m, a) {
+  const peek = x => { x &= 0xFFFF; return (x & 0xF000) === 0xD000 ? 0 : m.read(x); };   /* never disturb the PIA */
+  const d = DECODE[peek(a)];
+  if (!d) return '???';
+  const [mn, mode] = d, b = peek(a + 1), w = b | (peek(a + 2) << 8);
+  const f = { imp: '', acc: ' A', imm: ' #$' + hex(b, 2), zp: ' $' + hex(b, 2), zpx: ' $' + hex(b, 2) + ',X', zpy: ' $' + hex(b, 2) + ',Y', abs: ' $' + hex(w, 4), absx: ' $' + hex(w, 4) + ',X', absy: ' $' + hex(w, 4) + ',Y', ind: ' ($' + hex(w, 4) + ')', indx: ' ($' + hex(b, 2) + ',X)', indy: ' ($' + hex(b, 2) + '),Y', rel: ' $' + hex((a + 2 + (b > 127 ? b - 256 : b)) & 0xFFFF, 4) };
+  return mn + f[mode];
+}
+
+/* ===== example programs (all load at $0300) ===== */
+const EXAMPLES = [
+{
+name: '1. Hello, world',
+about: 'Prints a message by loading one character at a time and handing it to ECHO, the monitor routine that waits for the display and sends the character.',
+steps: ['Press <b>Load and run</b>. The message appears on the monitor.', 'The program ends by jumping back to the monitor. Type <b>300R</b> and <b>RETURN</b> to run it again.', 'Type <b>320.33F</b> to see the text bytes. Each is ASCII with bit 7 set.'],
+src: `
+ECHO   = $FFEF
+GETLINE= $FF1F
+        LDX #0
+next:   LDA text,X
+        BEQ done
+        JSR ECHO
+        INX
+        BNE next
+done:   JMP GETLINE
+text:   .byte $8D
+        .asc "HELLO, WORLD! THIS IS THE APPLE-1."
+        .byte $8D,$00`
+},
+{
+name: '2. Character set',
+about: 'Sends the 64 characters of the Signetics 2513 character ROM, four times over. The terminal has upper case, digits and punctuation only.',
+steps: ['Press <b>Load and run</b> and watch the characters arrive at 60 a second, as on the real board.', 'Press <b>FAST DISPLAY</b> on the monitor and run again to compare.'],
+src: `
+ECHO   = $FFEF
+GETLINE= $FF1F
+        LDY #4                ; four passes
+pass:   LDA #$A0              ; space is the first one
+char:   PHA
+        JSR ECHO
+        PLA
+        CLC
+        ADC #1
+        CMP #$E0              ; past underscore?
+        BNE char
+        DEY
+        BNE pass
+        JMP GETLINE`
+},
+{
+name: '3. Typewriter',
+about: 'Reads the keyboard through the 6820 PIA and echoes each key to the screen. Bit 7 of $D011 says a key is waiting, and reading $D010 takes it.',
+steps: ['Press <b>Load and run</b>, then type anything.', '<b>RETURN</b> starts a new line.', 'Press <b>ESC</b> to return to the monitor.'],
+src: `
+KBD    = $D010
+KBDCR  = $D011
+ECHO   = $FFEF
+GETLINE= $FF1F
+        LDA #$BE              ; '>' prompt
+        JSR ECHO
+wait:   LDA KBDCR
+        BPL wait              ; no key yet
+        LDA KBD
+        CMP #$9B              ; ESC?
+        BEQ done
+        JSR ECHO
+        JMP wait
+done:   JMP GETLINE`
+},
+{
+name: '4. Add two bytes',
+about: 'Adds the bytes at $0000 and $0001 and prints the sum in hex with PRBYTE. A good first exercise in storing data with the monitor.',
+steps: ['Press <b>Load and run</b>. With empty memory it prints 00+00=00.', 'Type <b>0: 25 17</b> and <b>RETURN</b>.', 'Type <b>300R</b> and <b>RETURN</b>. The screen shows 25+17=3C.'],
+src: `
+PRBYTE = $FFDC
+ECHO   = $FFEF
+GETLINE= $FF1F
+        CLD
+        LDA #$8D
+        JSR ECHO
+        LDA $00
+        JSR PRBYTE
+        LDA #'+
+        JSR ECHO
+        LDA $01
+        JSR PRBYTE
+        LDA #$BD              ; '='
+        JSR ECHO
+        CLC
+        LDA $00
+        ADC $01
+        STA $02               ; keep the result
+        JSR PRBYTE
+        JMP GETLINE`
+},
+{
+name: '5. Hex counter',
+about: 'Counts from 00 to FF and prints every value. Shows how to loop with X and how PRBYTE turns a byte into two characters.',
+steps: ['Press <b>Load and run</b>.', 'The screen scrolls once it is full. The Apple-1 cannot move the cursor back up.', 'Press <b>CLEAR SCREEN</b> afterwards to wipe the video memory.'],
+src: `
+PRBYTE = $FFDC
+ECHO   = $FFEF
+GETLINE= $FF1F
+        LDA #$8D
+        JSR ECHO
+        LDX #0
+loop:   TXA
+        JSR PRBYTE
+        LDA #$A0              ; space
+        JSR ECHO
+        INX
+        BNE loop
+        JMP GETLINE`
+},
+{
+name: '6. Fibonacci numbers',
+about: 'Prints Fibonacci numbers up to 8 digits using the 6502 decimal mode, which adds two decimal digits per byte. Leading zeros are kept to keep the code short.',
+steps: ['Press <b>Load and run</b>. The last line is 39088169.', 'Press <b>Step</b> after pausing a run to follow the additions one instruction at a time.'],
+src: `
+A1     = $00                  ; 4 bytes, low first
+B1     = $04
+COUNT  = $08
+PRBYTE = $FFDC
+ECHO   = $FFEF
+GETLINE= $FF1F
+        LDX #7
+        LDA #0
+clear:  STA A1,X
+        DEX
+        BPL clear
+        LDA #1
+        STA B1
+        LDA #38               ; how many numbers
+        STA COUNT
+print:  LDA #$8D
+        JSR ECHO
+        LDX #3
+digits: LDA B1,X
+        JSR PRBYTE
+        DEX
+        BPL digits
+        SED                   ; decimal mode
+        CLC
+        LDX #0
+        LDY #4                ; four bytes
+add:    LDA A1,X
+        ADC B1,X
+        PHA                   ; new value
+        LDA B1,X
+        STA A1,X
+        PLA
+        STA B1,X
+        INX
+        DEY
+        BNE add
+        CLD
+        DEC COUNT
+        BNE print
+        JMP GETLINE`
+},
+{
+name: '7. Prime numbers',
+about: 'Finds the primes below 256 with the sieve of Eratosthenes, using page $0200 as a table of crossed-out numbers, and prints them in hex.',
+steps: ['Press <b>Load and run</b>. The list starts 02 03 05 07 0B.', 'Type <b>200.2FF</b> afterwards to look at the sieve. A 00 byte marks a prime.'],
+src: `
+SIEVE  = $0200
+N      = $00
+PRBYTE = $FFDC
+ECHO   = $FFEF
+GETLINE= $FF1F
+        LDX #0
+        TXA
+clear:  STA SIEVE,X
+        INX
+        BNE clear
+        LDA #$8D
+        JSR ECHO
+        LDA #2
+        STA N
+test:   LDX N
+        LDA SIEVE,X
+        BNE skip              ; crossed out
+        TXA
+        JSR PRBYTE
+        LDA #$A0
+        JSR ECHO
+        LDA N
+cross:  CLC
+        ADC N                 ; next multiple
+        BCS skip
+        TAX
+        LDA #1
+        STA SIEVE,X
+        TXA
+        JMP cross
+skip:   INC N
+        BNE test
+        JMP GETLINE`
+},
+{
+name: '8. Random maze',
+about: 'Prints an endless maze of slashes, picking each one from a pseudo-random shift register. The hardware scroll does the rest.',
+steps: ['Press <b>Load and run</b>.', 'Press any key to stop.', 'Change the seed with <b>0: 5A</b> and run again with <b>300R</b> for a different maze.'],
+src: `
+SEED   = $00
+KBD    = $D010
+KBDCR  = $D011
+ECHO   = $FFEF
+GETLINE= $FF1F
+        LDA SEED
+        BNE loop
+        LDA #$A7              ; seed must not be zero
+        STA SEED
+loop:   LDA SEED
+        ASL
+        BCC keep
+        EOR #$1D              ; feedback
+keep:   STA SEED
+        BMI back
+        LDA #$AF              ; '/'
+        BNE show
+back:   LDA #$DC              ; backslash
+show:   JSR ECHO
+        LDA KBDCR
+        BPL loop
+        LDA KBD
+        JMP GETLINE`
+},
+{
+name: '9. Guess the number',
+about: 'The computer picks a number from 1 to 99 by counting while it waits for you to press a key. Then you guess, and it answers HIGHER or LOWER.',
+steps: ['Press <b>Load and run</b>, then press any key to pick the secret.', 'Type a two-digit guess, for example <b>50</b>. Use a leading zero below ten.', 'After you win, press a key to play again, or <b>ESC</b> to quit.'],
+src: `
+SECRET = $00                  ; BCD
+GUESS  = $01
+KBD    = $D010
+KBDCR  = $D011
+ECHO   = $FFEF
+GETLINE= $FF1F
+MSGS   = $0400
+        CLD
+game:   LDX #<msg1
+        JSR print
+count:  SED                   ; count 01-99 in BCD
+        LDA SECRET
+        CLC
+        ADC #1
+        STA SECRET
+        CLD
+        BEQ count             ; skip 00
+        LDA KBDCR
+        BPL count
+        LDA KBD
+        CMP #$9B
+        BEQ quit
+ask:    LDX #<msg2
+        JSR print
+        JSR digit
+        ASL
+        ASL
+        ASL
+        ASL
+        STA GUESS
+        JSR digit
+        ORA GUESS
+        CMP SECRET
+        BEQ win
+        BCC low
+        LDX #<msg3            ; LOWER
+        BNE say
+low:    LDX #<msg4            ; HIGHER
+say:    JSR print
+        JMP ask
+win:    LDX #<msg5
+        JSR print
+        JSR key
+        CMP #$9B
+        BNE game
+quit:   JMP GETLINE
+key:    LDA KBDCR
+        BPL key
+        LDA KBD
+        RTS
+digit:  JSR key
+        CMP #$9B
+        BEQ abort
+        CMP #$B0              ; below '0'
+        BCC digit
+        CMP #$BA              ; past '9'
+        BCS digit
+        PHA
+        JSR ECHO
+        PLA
+        AND #$0F
+        RTS
+abort:  PLA                   ; drop return address
+        PLA
+        JMP GETLINE
+print:  LDA MSGS,X
+        BEQ done
+        JSR ECHO
+        INX
+        BNE print
+done:   RTS
+        .org $0400
+msg1:   .byte $8D
+        .asc "PRESS A KEY TO START"
+        .byte $8D,$00
+msg2:   .byte $8D
+        .asc "GUESS? "
+        .byte $00
+msg3:   .asc " LOWER"
+        .byte $00
+msg4:   .asc " HIGHER"
+        .byte $00
+msg5:   .asc " CORRECT!"
+        .byte $8D,$00`
+},
+{
+name: '10. Explore with the monitor',
+about: 'No program to load. Practise the monitor commands that every Apple-1 owner used to enter code by hand.',
+steps: ['Press <b>RESET</b> if you do not see the <b>\\</b> prompt.', 'Type <b>FFDC.FFFF</b> and <b>RETURN</b> to dump the output routines and vectors.', 'Type <b>300: A9 C1 20 EF FF 4C 1F FF</b> and <b>RETURN</b>.', 'Type <b>300R</b> and <b>RETURN</b>. Your program prints an A.'],
+src: ''
+},
+{
+name: '11. Start BASIC',
+about: 'The Apple-1 had no BASIC in ROM. Owners loaded Wozniak\'s Integer BASIC from cassette and started it with E000R. Here E000R starts a BASIC written in JavaScript in the same style: whole numbers only, line numbers, upper case.',
+steps: ['Press <b>Start BASIC</b>. The monitor runs E000R and the <b>></b> prompt appears.', 'Type <b>PRINT 2+2</b> and <b>RETURN</b>. The answer is 4.', 'Type <b>10 PRINT "HELLO"</b>, <b>RETURN</b>, <b>20 GOTO 10</b>, <b>RETURN</b>, then <b>RUN</b>. Press <b>ESC</b> to stop it.', '<b>LIST</b> shows the program and <b>NEW</b> wipes it.', 'Press <b>RESET</b> to leave BASIC. Type <b>E2B3R</b> to come back with the program kept.'],
+basic: { lines: [] }
+},
+{
+name: '12. BASIC: Hello loop',
+about: 'A FOR loop that prints a line five times. The semicolon after the text keeps the number on the same line.',
+steps: ['Press <b>Load and run</b>. The program is loaded and RUN is typed for you.', 'Type <b>LIST</b> afterwards to see it, or change line 10 by typing a new <b>10 FOR I=1 TO 8</b>, then <b>RUN</b>.'],
+basic: { lines: ['10 FOR I=1 TO 5', '20 PRINT "HELLO FROM THE APPLE-1 ";I', '30 NEXT I', '40 END'] }
+},
+{
+name: '13. BASIC: Times table',
+about: 'Asks for a number with INPUT and prints its table up to 12. Expressions such as N*I are worked out as 16-bit integers.',
+steps: ['Press <b>Load and run</b>.', 'At <b>WHICH TABLE</b> type a number, for example <b>7</b>, and <b>RETURN</b>.', 'Type <b>RUN</b> to try another one.'],
+basic: { lines: ['10 INPUT "WHICH TABLE ",N', '20 FOR I=1 TO 12', '30 PRINT N;" X ";I;" = ";N*I', '40 NEXT I', '50 END'] }
+},
+{
+name: '14. BASIC: Guess the number',
+about: 'The computer picks a number from 1 to 100 with RND and tells you whether each guess is too low or too high. # means not equal.',
+steps: ['Press <b>Load and run</b>.', 'Type a guess and <b>RETURN</b>. Try halving the range each time.', 'Press <b>ESC</b> at a prompt to give up.'],
+basic: { lines: ['10 N=RND(100)+1', '20 T=0', '30 INPUT "GUESS A NUMBER 1-100 ",G', '40 T=T+1', '50 IF G<N THEN PRINT "TOO LOW"', '60 IF G>N THEN PRINT "TOO HIGH"', '70 IF G#N THEN 30', '80 PRINT "YOU GOT IT IN ";T;" TRIES"', '90 END'] }
+},
+{
+name: '15. BASIC: Prime numbers',
+about: 'Lists the primes up to 100 by trial division. The test is a subroutine called with GOSUB, and MOD gives the remainder.',
+steps: ['Press <b>Load and run</b>. BASIC is slow, as the original was, so the list takes a few seconds.', 'Change the limit with <b>10 FOR N=2 TO 200</b> and <b>RUN</b> again.'],
+basic: { lines: ['10 FOR N=2 TO 100', '20 GOSUB 100', '30 IF P=1 THEN PRINT N;" ";', '40 NEXT N', '50 PRINT', '60 END', '100 P=1: IF N<4 THEN RETURN', '110 FOR D=2 TO N/2', '120 IF N MOD D=0 THEN P=0', '130 NEXT D', '140 RETURN'] }
+},
+{
+name: '16. BASIC: Bubble sort',
+about: 'Fills an array with ten random numbers, shows it, sorts it with two nested loops and shows it again. DIM A(9) makes the array A(0) to A(9).',
+steps: ['Press <b>Load and run</b>. Two lines of numbers appear, before and after.', 'Type <b>RUN</b> again for a new set.'],
+basic: { lines: ['10 DIM A(9)', '20 FOR I=0 TO 9', '30 A(I)=RND(100)', '40 NEXT I', '50 PRINT "BEFORE"', '60 GOSUB 200', '70 FOR I=0 TO 8', '80 FOR J=0 TO 8-I', '90 IF A(J)<=A(J+1) THEN 130', '100 T=A(J): A(J)=A(J+1): A(J+1)=T', '130 NEXT J', '140 NEXT I', '150 PRINT "AFTER"', '160 GOSUB 200', '170 END', '200 FOR I=0 TO 9', '210 PRINT A(I);" ";', '220 NEXT I', '230 PRINT', '240 RETURN'] }
+},
+{
+name: '17. BASIC: Factorial overflow',
+about: 'Prints factorials until the result no longer fits. Integer BASIC numbers go from -32767 to 32767, so 8! stops the program with an error.',
+steps: ['Press <b>Load and run</b>. The last good line is 7! = 5040.', 'The error names line 30, where the multiplication overflowed.'],
+basic: { lines: ['10 F=1', '20 FOR N=1 TO 10', '30 F=F*N', '40 PRINT N;"! = ";F', '50 NEXT N'] }
+}
+
+];
+
+/* ===== user interface ===== */
+const $ = id => document.getElementById(id);
+const m = new Apple1();
+m.run(20000);
+
+/* ---- 5x7 character ROM (the 2513 holds $20-$5F) ---- */
+const FONT = `0,0,0,0,0,0,0|4,4,4,4,4,0,4|10,10,10,0,0,0,0|10,10,31,10,31,10,10|4,30,5,14,20,15,4|24,25,2,4,8,19,3|12,18,20,8,21,18,13|12,4,8,0,0,0,0|2,4,8,8,8,4,2|8,4,2,2,2,4,8|0,4,21,14,21,4,0|0,4,4,31,4,4,0|0,0,0,0,12,4,8|0,0,0,31,0,0,0|0,0,0,0,0,12,12|0,1,2,4,8,16,0|14,17,19,21,25,17,14|4,12,4,4,4,4,14|14,17,1,2,4,8,31|31,2,4,2,1,17,14|2,6,10,18,31,2,2|31,16,30,1,1,17,14|6,8,16,30,17,17,14|31,1,2,4,8,8,8|14,17,17,14,17,17,14|14,17,17,15,1,2,12|0,12,12,0,12,12,0|0,12,12,0,12,4,8|2,4,8,16,8,4,2|0,0,31,0,31,0,0|8,4,2,1,2,4,8|14,17,1,2,4,0,4|14,17,1,13,21,21,14|14,17,17,31,17,17,17|30,17,17,30,17,17,30|14,17,16,16,16,17,14|28,18,17,17,17,18,28|31,16,16,30,16,16,31|31,16,16,30,16,16,16|14,17,16,23,17,17,15|17,17,17,31,17,17,17|14,4,4,4,4,4,14|7,2,2,2,2,18,12|17,18,20,24,20,18,17|16,16,16,16,16,16,31|17,27,21,21,17,17,17|17,17,25,21,19,17,17|14,17,17,17,17,17,14|30,17,17,30,16,16,16|14,17,17,17,21,18,13|30,17,17,30,20,18,17|15,16,16,14,1,1,30|31,4,4,4,4,4,4|17,17,17,17,17,17,14|17,17,17,17,17,10,4|17,17,17,21,21,21,10|17,17,10,4,10,17,17|17,17,10,4,4,4,4|31,1,2,4,8,16,31|14,8,8,8,8,8,14|0,16,8,4,2,1,0|14,2,2,2,2,2,14|4,10,17,0,0,0,0|0,0,0,0,0,0,31`.split('|').map(r => r.split(',').map(Number));
+
+/* ---- CRT ---- */
+const PHOS = { green: ['#6dff86', '#1fd24a'], amber: ['#ffc247', '#e08a00'], white: ['#f2f6ff', '#9db6e8'] };
+const crt = $('crt'), cx = crt.getContext('2d');
+let phosphor = 'green', glyphs = [];
+function buildGlyphs() {
+  const [core, glow] = PHOS[phosphor];
+  glyphs = FONT.map(rows => {
+    const c = document.createElement('canvas'); c.width = 28; c.height = 35;
+    const g = c.getContext('2d');
+    g.shadowColor = glow; g.shadowBlur = 7; g.fillStyle = core;
+    rows.forEach((bits, y) => { for (let x = 0; x < 5; x++) if (bits & (16 >> x)) { g.beginPath(); g.roundRect(4 + x * 4 + .3, y * 5 + .6, 3.5, 3.9, 1); g.fill(); } });
+    return c;
+  });
+}
+buildGlyphs();
+let blink = true, lastBlink = 0, shownKey = '';
+function drawCrt(now) {
+  if (now - lastBlink > 400) { lastBlink = now; blink = !blink; m.term.dirty = true; }
+  if (!m.term.dirty) return;
+  m.term.dirty = false;
+  cx.fillStyle = '#020502'; cx.fillRect(0, 0, 1120, 840);
+  const t = m.term;
+  for (let r = 0; r < 24; r++) for (let c = 0; c < 40; c++) {
+    const ch = t.lines[r][c].charCodeAt(0);
+    if (ch > 0x20) cx.drawImage(glyphs[ch - 0x20], c * 28, r * 35);
+  }
+  if (blink) cx.drawImage(glyphs[0x40 - 0x20], t.col * 28, t.row * 35);   /* the cursor is a blinking @ */
+  crt.setAttribute('aria-label', 'Monitor screen:\n' + t.text());
+}
+$('phosphors').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  phosphor = b.dataset.p; buildGlyphs(); m.term.dirty = true;
+  document.querySelectorAll('#phosphors button').forEach(x => x.setAttribute('aria-pressed', x === b));
+});
+$('fast').addEventListener('click', () => { m.fast = !m.fast; $('fast').setAttribute('aria-pressed', m.fast); });
+
+/* ---- the board: rows A (bottom) to D (top), columns 1 to 18 ---- */
+const board = $('board');
+const el = (tag, cls, style, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (style) Object.assign(e.style, style); if (html !== undefined) e.innerHTML = html; board.appendChild(e); return e; };
+const colX = c => 30 + (c - 1) * 52;
+const rowY = { D: 34, C: 184, B: 334, A: 484 };
+const SIZE = { 8: [30, 36], 14: [30, 56], 16: [30, 64], 24: [54, 92], 40: [54, 152] };
+const INFO = {
+  '6502': ['MOS 6502 microprocessor', 'The CPU. The original ran at 1.023 MHz derived from the 14.31818 MHz crystal. The emulator runs it at about 0.96 MHz.'],
+  '6820': ['6820 PIA (peripheral interface adapter)', 'Port A reads the ASCII keyboard at $D010, with its control register at $D011. Port B sends characters to the terminal at $D012, with control at $D013. Bit 7 of $D012 is high while the terminal is busy.'],
+  '3601': ['MMI 6301 PROM (256 × 4)', 'Two of these hold the 256-byte monitor at $FF00 to $FFFF. Here the monitor is rewritten in JavaScript, and its output routines are copied into memory at the original addresses.'],
+  '4096': ['Mostek MK4096 dynamic RAM (4K × 1)', 'Eight chips make a 4 KB bank. Row A holds bank W at $0000 to $0FFF. Row B holds bank X at $E000 to $EFFF.'],
+  '8T97': ['Signetics 8T97 bus driver', 'Tri-state buffers that connect the data bus to the rest of the board.'],
+  '2513': ['Signetics 2513 character generator', 'A ROM of 64 characters, each 5 dots wide and 7 high. Upper case, digits and punctuation only, which is why the Apple-1 has no lower case.'],
+  '2504': ['Signetics 2504 shift registers', 'Dynamic shift registers that hold the 960 characters on screen. They are not in the CPU memory map, so the display can only be written through the PIA, one character at a time. That is why the screen cannot be read back.'],
+  '2519': ['Signetics 2519 shift register', 'Part of the line recirculation logic that makes the screen scroll in hardware.'],
+  '74166': ['74166 parallel-in shift register', 'Turns each row of five dots from the 2513 into a serial video signal.'],
+  '74160': ['74160 decade counter', 'Part of the video timing chain, counting the 8 rows of a character.'],
+  '74161': ['74161 binary counter', 'Part of the video timing chain, dividing the 14.31818 MHz clock into dots, characters and lines.'],
+  '7400': ['74xx logic gates', 'Gates for timing, address decoding and the memory refresh logic.'],
+  '74154': ['74154 4-to-16 decoder', 'Address decoding. It chooses between RAM, the PIA and the PROMs.'],
+  '74S257': ['74S257 multiplexers', 'Switch the address lines of the dynamic RAM between the CPU and the refresh counters.'],
+  '74157': ['74157 multiplexer', 'Selects between signal sources in the video logic.'],
+  '74123': ['74123 dual one-shot', 'Timing pulses, for example for the video sync.'],
+  '74174': ['74174 / 74175 flip-flops', 'Latches that hold video state between clock steps.'],
+  '555': ['NE555 timer', 'Makes the cursor blink.'],
+  'DS0025': ['DS0025 clock driver', 'Drives the clock inputs of the 2504 shift registers.'],
+  'XTAL': ['14.31818 MHz crystal', 'The master clock, four times the NTSC colour burst. The CPU clock is this divided by 14, and the video dot clock is derived from it as well.'],
+  'KBD': ['Keyboard connector', 'A 16-pin socket for a separate ASCII keyboard. Seven data bits and a strobe go to port A of the PIA.'],
+  'POWER': ['Power connector', 'Takes +5 V, +12 V, −12 V and −5 V from an external supply, plus ground.'],
+  'REG': ['Voltage regulators', 'A +12 V and two negative regulators on the board. The +5 V regulator sits on the heatsink beside it.'],
+  'CAP': ['Filter capacitors', 'Large electrolytic capacitors smoothing the supply rails.'],
+  'VIDEO': ['Video output', 'Composite video for a monitor or a modified TV. The emulator draws it above.'],
+  'EDGE': ['Expansion connector', 'The 44-pin edge connector carries the buses for expansion cards such as the cassette interface.'],
+  'PROTO': ['Prototyping area', 'Holes for the owner to wire up their own circuits.']
+};
+const chips = [];
+function place(ref, part, c, r, pins, key, o = {}) {
+  const [w0, h0] = SIZE[pins], horiz = o.horizontal, w = horiz ? h0 : w0, h = horiz ? w0 : h0;
+  const x = (o.x ?? colX(c)) - w / 2, y = rowY[r];
+  const b = el('button', 'chip ' + (horiz ? 'h' : 'v') + (o.cls ? ' ' + o.cls : ''), { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }, `<span>${part}</span>`);
+  b.type = 'button'; b.setAttribute('aria-label', ref + ' ' + part + '. ' + INFO[key][0]);
+  b.addEventListener('click', () => { $('chipinfo').innerHTML = `<b>${ref} · ${INFO[key][0]}.</b> ${INFO[key][1]}`; });
+  el('div', 'silk', { left: (x + 1) + 'px', top: (y + h + 3) + 'px' }, ref);
+  chips.push({ b, key: o.hit });
+  return b;
+}
+/* row and column legends and fixed items */
+for (let c = 1; c <= 18; c++) if (c % 2) el('div', 'silk', { left: (colX(c) - 3) + 'px', top: '6px' }, c);
+['D', 'C', 'B', 'A'].forEach(r => el('div', 'silk', { left: '2px', top: (rowY[r] + 20) + 'px' }, r));
+[[22, 22], [978, 22], [22, 678], [978, 678]].forEach(([x, y]) => el('div', 'hole', { left: (x - 8) + 'px', top: (y - 8) + 'px', width: '16px', height: '16px' }));
+
+/* row D */
+place('D1', '74166', 1, 'D', 16, '74166', { hit: 'video' });
+place('D2', '2513', 0, 'D', 24, '2513', { x: colX(2) + 26, horizontal: true, cls: 'big', hit: 'video' });
+place('D4', '2504 ×2', 4, 'D', 16, '2504', { hit: 'video' });
+place('D5', '2504 ×2', 5, 'D', 16, '2504', { hit: 'video' });
+place('D6', '74160', 6, 'D', 16, '74160');
+[7, 8, 9].forEach(c => place('D' + c, '74161', c, 'D', 16, '74161'));
+place('D10', '7400', 10, 'D', 14, '7400');
+place('D11', '74161', 11, 'D', 16, '74161');
+place('D12', '7404', 12, 'D', 14, '7400');
+place('D13', 'NE555', 13, 'D', 8, '555', { hit: 'cursor' });
+place('D14', '2504 ×2', 14, 'D', 16, '2504', { hit: 'video' });
+place('D15', '74161', 15, 'D', 16, '74161');
+/* row C */
+el('div', 'socket', { left: (colX(1) - 15) + 'px', top: rowY.C + 'px', width: '30px', height: '56px' });
+el('div', 'silk', { left: (colX(1) - 14) + 'px', top: (rowY.C + 59) + 'px' }, 'C1');
+place('C3', '2519', 3, 'C', 16, '2519', { hit: 'video' });
+place('C4', '74157', 4, 'C', 16, '74157');
+place('C5', '7427', 5, 'C', 14, '7400');
+place('C6', '7410', 6, 'C', 14, '7400');
+place('C7', '74174', 7, 'C', 16, '74174');
+place('C8', '7450', 8, 'C', 14, '7400');
+place('C9', '7432', 9, 'C', 14, '7400');
+place('C10', '7402', 10, 'C', 14, '7400');
+place('C11', '2504 + DS0025', 11, 'C', 16, 'DS0025', { hit: 'video' });
+place('C12', '7408', 12, 'C', 14, '7400');
+place('C13', '74175', 13, 'C', 16, '74174');
+place('C14', '74157', 14, 'C', 16, '74157');
+place('C15', '7400', 15, 'C', 14, '7400');
+/* row B */
+place('B1', '7400', 1, 'B', 14, '7400');
+place('B2', '7410', 2, 'B', 14, '7400');
+place('B3', '74123', 3, 'B', 16, '74123');
+const kb = place('B4', 'KEYBOARD', 4, 'B', 16, 'KBD', { hit: 'kbd', cls: 'socket' });
+for (let c = 5; c <= 8; c++) place('B' + c, '74S257', c, 'B', 16, '74S257');
+place('B9', '74154', 9, 'B', 24, '74154');
+for (let c = 11; c <= 18; c++) place('B' + c, 'MK4096', c, 'B', 16, '4096', { hit: 'high' });
+/* row A */
+place('A1', '3601', 1, 'A', 16, '3601', { hit: 'rom' });
+place('A2', '3601', 2, 'A', 16, '3601', { hit: 'rom' });
+place('A4', '6820 PIA', 4, 'A', 40, '6820', { hit: 'pia', cls: 'white' });
+place('A7', 'MOS 6502', 7, 'A', 40, '6502', { hit: 'cpu', cls: 'white big' });
+place('A9', '8T97', 9, 'A', 16, '8T97');
+place('A10', '8T97', 10, 'A', 16, '8T97');
+for (let c = 11; c <= 18; c++) place('A' + c, 'MK4096', c, 'A', 16, '4096', { hit: 'low' });
+
+/* power section, top right */
+const part = (key, cls, x, y, w, h, html, label) => {
+  const b = el('button', cls, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }, html);
+  b.type = 'button'; b.setAttribute('aria-label', INFO[key][0]);
+  b.addEventListener('click', () => { $('chipinfo').innerHTML = `<b>${label ? label + ' · ' : ''}${INFO[key][0]}.</b> ${INFO[key][1]}`; });
+  return b;
+};
+part('CAP', 'cap', 790, 184, 40, 100, '2400 µF', 'C17'); part('CAP', 'cap', 842, 184, 40, 100, '2400 µF', 'C17');
+part('POWER', 'header', 900, 184, 28, 120, '', 'C18');
+el('div', 'silk', { left: '884px', top: '308px' }, '+5 −5 +12 −12 GND');
+part('REG', 'chip', 796, 34, 36, 40, '<span style="writing-mode:horizontal-tb;transform:none;font-size:10px">REG</span>', 'D16');
+part('XTAL', 'chip white', 842, 34, 34, 26, '<span style="writing-mode:horizontal-tb;transform:none;font-size:10px">14.318</span>', 'Y1');
+part('CAP', 'sink', 886, 34, 56, 100, '', 'D18'); el('div', 'silk', { left: '892px', top: '138px' }, 'D18  +5V');
+part('VIDEO', 'header', 36, 112, 120, 18, '', 'J1');
+el('div', 'silk', { left: '38px', top: '134px' }, 'VIDEO');
+part('PROTO', 'proto', 224, 484, 80, 130, '', '');
+el('div', 'silk', { left: '230px', top: '618px' }, 'PROTO AREA');
+/* expansion edge connector and the title */
+const edge = part('EDGE', 'fingers', 60, 664, 330, 34, '', 'J3'); edge.style.cursor = 'help';
+el('div', 'silk', { left: '60px', top: '650px' }, 'EXPANSION CONNECTOR');
+el('div', 'title', { left: '430px', top: '660px' }, 'APPLE COMPUTER 1');
+el('div', 'silk', { left: '730px', top: '672px' }, 'COPYRIGHT 1976 · EMULATOR');
+
+/* ---- scaling ---- */
+const stage = $('stage');
+function fit() {
+  const k = Math.max(stage.clientWidth / 1000, 0.62);
+  stage.style.height = (700 * k) + 'px';
+  board.style.transform = `scale(${k})`;
+}
+new ResizeObserver(fit).observe(stage);
+const lastHit = {};
+function updateChips(now) {
+  for (const k in m.touched) lastHit[k] = now;
+  m.touched = {};
+  if (!paused) lastHit.cpu = now;
+  if (blink) lastHit.cursor = now;
+  chips.forEach(c => c.b.classList.toggle('active', !!c.key && now - (lastHit[c.key] ?? -1e9) < 140));
+}
+
+/* ---- keyboard: on screen and physical ---- */
+const SHIFTED = { '1': '!', '2': '"', '3': '#', '4': '$', '5': '%', '6': '&', '7': "'", '8': '(', '9': ')', ':': '*', '-': '=', ';': '+', ',': '<', '.': '>', '/': '?' };
+const ROWS = [
+  ['ESC', ...'1234567890:-', 'RESET'],
+  [...'QWERTYUIOP@', 'RUB', 'CLEAR'],
+  [...'ASDFGHJKL;', 'RETURN'],
+  ['SHIFT', ...'ZXCVBNM,./'],
+  ['SPACE']
+];
+let shift = false;
+const kbd = $('keyboard'), shiftKeys = [];
+ROWS.forEach(row => {
+  const r = document.createElement('div'); r.className = 'krow'; kbd.appendChild(r);
+  row.forEach(name => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'key';
+    b.textContent = name === 'RUB' ? 'RUB OUT' : name === 'CLEAR' ? 'CLR SCR' : name;
+    b.setAttribute('aria-label', name === 'SPACE' ? 'space' : b.textContent);
+    if (name.length > 1) b.classList.add('w2');
+    if (name === 'SPACE') b.classList.add('space');
+    if (name === 'RESET') b.classList.add('red');
+    if (name === 'SHIFT') shiftKeys.push(b);
+    b.addEventListener('click', () => { b.blur(); press(name); });
+    r.appendChild(b);
+  });
+});
+function press(name) {
+  if (name === 'RESET') { m.reset(); return; }
+  if (name === 'CLEAR') { m.term.clear(); return; }
+  if (name === 'SHIFT') { shift = !shift; shiftKeys.forEach(k => k.classList.toggle('on', shift)); return; }
+  const code = name === 'ESC' ? 0x1B : name === 'RUB' ? 0x5F : name === 'RETURN' ? 0x0D : name === 'SPACE' ? 0x20 : (shift && SHIFTED[name] ? SHIFTED[name] : name).charCodeAt(0);
+  if (shift) { shift = false; shiftKeys.forEach(k => k.classList.remove('on')); }
+  m.key(code);
+}
+function typeText(text) {
+  for (const ch of text.replace(/\r\n/g, '\n')) {
+    const c = ch === '\n' ? 0x0D : ch.toUpperCase().charCodeAt(0);
+    if (c === 0x0D || (c >= 0x20 && c <= 0x5F)) m.key(c);
+  }
+}
+window.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest('select, input, textarea')) return;
+  if (e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return;
+  let code = null;
+  if (e.key === 'Enter') code = 0x0D; else if (e.key === 'Backspace') code = 0x5F; else if (e.key === 'Escape') code = 0x1B;
+  else if (e.key.length === 1) { const c = e.key.toUpperCase().charCodeAt(0); if (c >= 0x20 && c <= 0x5F) code = c; }
+  if (code === null) return;
+  e.preventDefault(); m.key(code);
+});
+window.addEventListener('paste', e => {
+  if (e.target.closest('select, input, textarea')) return;
+  const t = e.clipboardData && e.clipboardData.getData('text'); if (t) { e.preventDefault(); typeText(t); }
+});
+document.addEventListener('click', e => { const b = e.target.closest('.btn'); if (b && e.detail > 0) b.blur(); });
+
+/* ---- toolbar ---- */
+let paused = false;
+function setPaused(p) { paused = p; $('pause').textContent = p ? 'Resume' : 'Pause'; $('step').disabled = !p; }
+$('pause').addEventListener('click', () => setPaused(!paused));
+$('step').addEventListener('click', () => { m.stepOne(); });
+setPaused(false);
+$('file').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    const d = new Uint8Array(r.result);
+    if (d.length === 256) { m.rom.set(d); m.userRom = true; m.reset(); m.message = 'Your 256-byte ROM replaced the built-in monitor.'; }
+    else if (d.length === 4096) { m.high.set(d); m.message = 'Loaded 4096 bytes at $E000.'; }
+    else { m.load(0x300, d); m.message = 'Loaded ' + d.length + ' bytes at $0300.'; }
+  };
+  r.readAsArrayBuffer(f);
+});
+
+/* ---- examples panel ---- */
+const sel = $('example');
+EXAMPLES.forEach((e, i) => sel.add(new Option(e.name, i)));
+const built = EXAMPLES.map(e => e.src ? assemble(e.src) : null);
+function showExample(i) {
+  const e = EXAMPLES[i], a = built[i];
+  $('about').textContent = e.about;
+  $('steps').innerHTML = e.steps.map(s => `<li>${s.replace(/<b>(.*?)<\/b>/g, '<kbd>$1</kbd>')}</li>`).join('');
+  const body = $('listing'); body.textContent = '';
+  const bl = e.basic ? e.basic.lines : null;
+  $('codebox').hidden = $('listhead').hidden = !a && !(bl && bl.length);
+  $('type').disabled = !a && !e.basic;
+  $('run').textContent = a ? 'Load and run' : bl ? (bl.length ? 'Load and run' : 'Start BASIC') : 'Reset to the monitor';
+  if (bl) {
+    $('listhead').textContent = 'Listing · BASIC, ' + bl.length + ' lines';
+    bl.forEach(l => { const mm = /^(\d+)\s?(.*)$/.exec(l), tr = body.insertRow(); [mm[1], '', '', mm[2], ''].forEach((t, j) => { const td = tr.insertCell(); td.textContent = t; td.className = 'c' + j; }); });
+    return;
+  }
+  if (!a) return;
+  const bytes = a.rows.reduce((n, r) => n + r.bytes.length, 0);
+  $('listhead').textContent = 'Listing · ' + bytes + ' bytes from $' + hex(a.entry, 4);
+  a.rows.forEach(r => {
+    if (!r.code && !r.label && !r.comment) return;
+    const tr = body.insertRow();
+    [r.addr === null ? '' : hex(r.addr, 4), r.bytes.slice(0, 4).map(b => hex(b, 2)).join(' ') + (r.bytes.length > 4 ? ' …' : ''), r.label ? r.label + ':' : '', r.code, r.comment ? '; ' + r.comment : ''].forEach((t, j) => { const td = tr.insertCell(); td.textContent = t; td.className = 'c' + j; });
+  });
+}
+function bytesOf(a) {
+  const map = new Map(); a.rows.forEach(r => r.bytes.forEach((b, j) => map.set(r.addr + j, b)));
+  return map;
+}
+$('run').addEventListener('click', () => {
+  const a = built[sel.value];
+  setPaused(false); m.reset(); m.term.clear();
+  const bs = EXAMPLES[sel.value].basic;
+  if (bs) { m.basicPreload = bs.lines; m.pendingRun = 0xE000; if (bs.lines.length) typeText('RUN\r'); return; }
+  if (!a) return;
+  bytesOf(a).forEach((b, addr) => m.write(addr, b));
+  m.pendingRun = a.entry;
+});
+$('type').addEventListener('click', () => {
+  const a = built[sel.value], bs = EXAMPLES[sel.value].basic;
+  if (!a && !bs) return;
+  setPaused(false); m.reset(); m.term.clear();
+  if (bs) {
+    typeText('E000R\r' + bs.lines.map(l => l + '\r').join(''));
+    if (bs.lines.length) m.message = 'Typing the program in. Then type RUN and press RETURN.';
+    return;
+  }
+  const addrs = [...bytesOf(a).entries()].sort((x, y) => x[0] - y[0]);
+  let line = '', next = -1, count = 0, text = '';
+  addrs.forEach(([addr, b]) => {
+    if (addr !== next || count === 8) { if (line) text += line + '\r'; line = hex(addr, 4) + ':'; count = 0; }
+    line += ' ' + hex(b, 2); count++; next = addr + 1;
+  });
+  text += line + '\r';
+  typeText(text);
+  m.message = 'Typing the program in. Then type ' + hex(a.entry, 4) + 'R and press RETURN to run it.';
+});
+sel.addEventListener('change', () => showExample(+sel.value));
+sel.value = '0'; showExample(0);
+
+/* ---- main loop ---- */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(50, Math.max(0, now - last)); last = now;
+  if (!paused) m.run(Math.round(dt * CPU_HZ / 1000));
+  drawCrt(now); updateChips(now);
+  const c = m.cpu;
+  $('regs').textContent = `PC ${hex(c.pc, 4)}  A ${hex(c.a, 2)}  X ${hex(c.x, 2)}  Y ${hex(c.y, 2)}  S ${hex(c.s, 2)}  ` + 'NV-BDIZC'.split('').map((f, i) => c.p & (0x80 >> i) ? f : '·').join('') + '   next: ' + (m.basic ? 'BASIC (JavaScript interpreter)' : m.inMonitor ? 'monitor (waiting for a key)' : disasm(m, c.pc));
+  const msg = paused ? 'Paused' : m.message || (m.basic ? 'BASIC: type RUN, LIST or NEW. ESC stops a program. RESET returns to the monitor.' : m.inMonitor ? 'Monitor ready. Type commands, or choose an example.' : 'Running a program at $' + hex(c.pc, 4));
+  if ($('status').textContent !== msg) $('status').textContent = msg;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+})();
+</script>
+
+</body></html>
