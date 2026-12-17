@@ -15,14 +15,18 @@ Examples panel (right): a combo box with ten examples plus seven BASIC-related s
 <li>random maze
 <li>number-guessing game
 <li>a hands-on monitor exercise
-
-<li>Start BASIC, with a short tour
+<br />
+<li><b>Start BASIC</b>, with a short tour
 <li>Hello loop
 <li>Times table
 <li>Guess the number
 <li>Prime numbers
 <li>Bubble sort
 <li>Factorial overflow, where 8! stops the program with the same kind of error the real BASIC gives
+
+# References:
+<li>Wikipedia (of course): https://en.wikipedia.org/wiki/Apple_I</li>
+<li>Apple I original operation manual https://archive.org/details/Apple-1_Operation_Manual_1976_Apple_a</li>
 
 # Disclaimer:
 All trademarks, service marks, and trade names mentioned on this site are the property of their respective owners. It goes the very same as with any vintage computer project: study, reseaarch, preservation and knowledge are the final goal. 
