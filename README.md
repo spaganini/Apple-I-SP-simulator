@@ -2,5 +2,27 @@
 An emulator for the Apple I single board computer in a single web page, in javascript, designed with the original board layout and above a simulated monochrome monitor CRT.
 
 <img src="https://github.com/spaganini/Apple-I-SP-simulator/blob/18cb03c697e2c3715888ca45292b41d0109475c3/Apple%20I%20simulator%20SP%20v.%200.1.png" />
+
+# Code examples:
+Examples panel (right): a combo box with ten examples plus seven BASIC-related sample codes:
+<li>hello world
+<li>character set
+<li>typewriter
+<li>add two bytes
+<li>hex counter
+<li>Fibonacci
+<li>primes
+<li>random maze
+<li>number-guessing game
+<li>a hands-on monitor exercise
+
+<li>Start BASIC, with a short tour
+<li>Hello loop
+<li>Times table
+<li>Guess the number
+<li>Prime numbers
+<li>Bubble sort
+<li>Factorial overflow, where 8! stops the program with the same kind of error the real BASIC gives
+
 # Disclaimer:
 All trademarks, service marks, and trade names mentioned on this site are the property of their respective owners. It goes the very same as with any vintage computer project: study, reseaarch, preservation and knowledge are the final goal. 
